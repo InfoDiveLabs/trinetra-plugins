@@ -11,7 +11,7 @@ concurrency:
   group: registry-publish
   cancel-in-progress: false
 env:
-  TRINETRA_REF: 3e2c63e8df79df38cbefaa05e1245be7934cce10 # feat/plugin-system; pin to the first Trinetra release tag that ships plugins
+  TRINETRA_REF: 8d348b5039b5b6c3da06e310729fe376368937a3 # feat/plugin-system; pin to the first Trinetra release tag that ships plugins
 jobs:
   release:
     runs-on: ubuntu-latest

@@ -8,7 +8,7 @@ This guide is for registry maintainers: the people who review plugin pull reques
 PR ──> pr.yml (vet, test, build, hash; no secrets)
   └─ review + merge to main
         └─ publish.yml ──> draft release <id>-v<version>, plugin.json CI-signed
-              └─ maintainer: scripts/cosign.sh <id> <version>   (offline maintainer key)
+              └─ maintainer: trinetra-release cosign <id>-v<version>   (offline maintainer key)
                     └─ release.yml ──> packages, publishes, signs a new index
                           └─ hosts fetch index.json on their next refresh
 ```
@@ -32,7 +32,7 @@ Maintainer machine:
   git -C ~/src/trinetra checkout <TRINETRA_REF>
   go install ./cmd/trinetra-release      # run inside ~/src/trinetra
   ```
-- The passphrase-encrypted maintainer key. `scripts/cosign.sh` reads `$TRINETRA_MAINT_KEY`, then `~/.config/trinetra/maint.key`, or takes `--key FILE`.
+- The passphrase-encrypted maintainer key. Pass it with `--key FILE` to `trinetra-release cosign`.
 
 ## Reviewing a plugin pull request
 
@@ -48,11 +48,11 @@ Maintainer machine:
 ## Publishing a version
 
 1. Merge the pull request. `publish.yml` builds every plugin, signs each new version's `plugin.json` with the CI key and uploads a **draft** release `<id>-v<version>`. Versions that already have a release are left alone.
-2. Co-sign it:
+2. Co-sign it (`trinetra-release cosign` with no target lists every pending draft, here and in the Trinetra repo, and signs the ones you pick):
    ```
-   scripts/cosign.sh <id> <version> --key ~/path/to/maint.key
+   trinetra-release cosign <id>-v<version> --key ~/path/to/maint.key
    ```
-   `trinetra-release plugin-cosign` shows the id, version, publisher, permissions and every binary's sha256, verifies the CI signature, asks you to retype `<id>@<version>` and for the key's passphrase, and writes `plugin.json.maint.sig`. The script uploads it and starts `release.yml`. Check what is shown against the pull request you reviewed. If anything differs, stop: do not sign.
+   `trinetra-release cosign` downloads the draft build and shows the id, version, publisher, permissions and every binary's sha256, verifies the CI signature, asks you to retype `<id>@<version>` and for the key's passphrase, and signs `plugin.json`. It then uploads `plugin.json.maint.sig` and starts `release.yml`; it refuses a release that is not a draft or already carries a maintainer signature. Check what is shown against the pull request you reviewed. If anything differs, stop: do not sign.
 3. `release.yml` packages each architecture, refuses to continue unless both signatures verify against the release keys, publishes the release and signs a new `index.json` with the pointer key.
 4. Check it: `gh release view index` shows a fresh `index.json`, and a host running a release build lists the version as verified with `trinetra plugin catalog`.
 
