@@ -29,10 +29,10 @@ jobs:
       - name: Template passes check and vets against the SDK
         run: |
           set -euo pipefail
-          trinetra-registry check -dir plugins/_template
           rm -rf .trinetra/plugins/_template
           mkdir -p .trinetra/plugins
           cp -R plugins/_template .trinetra/plugins/_template
+          (cd .trinetra && trinetra-registry check -dir plugins/_template)
           (cd .trinetra && go vet ./plugins/_template/ && go test -count=1 ./plugins/_template/)
       - name: Scripts parse
         run: for f in scripts/*.sh; do bash -n "$f"; done
@@ -44,6 +44,8 @@ jobs:
           bad=$(comm -13 <(echo "$known") <(echo "$used"))
           if [ -n "$bad" ]; then echo "workflows call unknown registry-tool commands: $bad"; exit 1; fi
           echo "subcommands in use: $(echo $used)"
+      - name: Capabilities catalog builds
+        run: trinetra-registry catalog -dir capabilities -plugins plugins -serial 1 -index-serial 1 -lifetime 720h -out "$RUNNER_TEMP/capabilities.json"
       - name: revoked.json is a JSON array
         run: python3 -c 'import json,sys; v=json.load(open("revoked.json")); sys.exit(0 if isinstance(v, list) else 1)'
   plugins:
@@ -80,6 +82,9 @@ jobs:
         run: |
           set -euo pipefail
           ids=$(git diff --name-only "$BASE_SHA"...HEAD -- plugins | cut -d/ -f2 | sort -u | grep -v '^_' | grep -v '\.md$' || true)
+          if ! git diff --quiet "$BASE_SHA"...HEAD -- capabilities scripts; then
+            ids=$(ls plugins | grep -v '^_' | grep -v '\.md$')
+          fi
           if [ -z "$ids" ]; then
             echo "no plugin changes"
             exit 0
@@ -87,6 +92,5 @@ jobs:
           for id in $ids; do
             [ -d "plugins/$id" ] || continue
             echo "== $id"
-            trinetra-registry check -dir "plugins/$id"
             scripts/build-all.sh "$RUNNER_TEMP/build" "$id"
           done

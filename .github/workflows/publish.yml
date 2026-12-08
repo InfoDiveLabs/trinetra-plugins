@@ -2,7 +2,7 @@ name: publish
 on:
   push:
     branches: [main]
-    paths: ["plugins/**", "revoked.json"]
+    paths: ["plugins/**", "capabilities/**", "revoked.json"]
   workflow_dispatch:
 permissions:
   contents: write

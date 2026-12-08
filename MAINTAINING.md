@@ -58,7 +58,15 @@ Maintainer machine:
 
 ## First-party plugins
 
-`uptime` and `prometheus` are developed in the Trinetra repository (`plugins/<id>`), where they are tested against the daemon. To publish a new version, copy the directory here unchanged in a pull request, with the version bumped in `plugin.json`.
+`uptime`, `slo` and `prometheus` are developed in the Trinetra repository (`plugins/<id>`), where they are tested against the daemon. To publish a new version, copy the directory here unchanged in a pull request, with the version bumped in `plugin.json`.
+
+## Capabilities catalog
+
+`capabilities/<name>@<major>/<minor>.json` holds each capability contract and `capabilities/<name>@<major>/meta.json` names its `default_provider`. `release.yml` and `resign.yml` build `capabilities.json` from them with the same serial as the index, sign it with the pointer key and publish `capabilities.json` and `capabilities.json.sig` on the `index` release beside `index.json`.
+
+- A new catalog entry or a new minor needs maintainer review: it defines an interface other plugins will depend on.
+- Minors are append-only. Never edit a published `<minor>.json`; add the next minor instead.
+- The catalog source is read when `release.yml` or `resign.yml` runs. After merging a catalog change, run `gh workflow run resign.yml` to publish it.
 
 ## Revoking a version
 

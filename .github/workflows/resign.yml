@@ -41,7 +41,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/prev"
           gh release download index -p index.json -D "$RUNNER_TEMP/prev"
           printf '%s\n' "$TRINETRA_POINTER_SIGNING_KEY" > "$RUNNER_TEMP/pointer.key"
-          trinetra-registry index -serial "$(date +%s)" -lifetime 21d -prev "$RUNNER_TEMP/prev/index.json" -revoked revoked.json -out "$RUNNER_TEMP/index.json"
+          serial=$(date +%s)
+          trinetra-registry index -serial "$serial" -lifetime 21d -prev "$RUNNER_TEMP/prev/index.json" -revoked revoked.json -out "$RUNNER_TEMP/index.json"
           trinetra-registry sign -key "$RUNNER_TEMP/pointer.key" -kind index -in "$RUNNER_TEMP/index.json" -out "$RUNNER_TEMP/index.json.sig"
           gh release upload index "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/index.json.sig" --clobber
+          trinetra-registry catalog -dir capabilities -plugins plugins -serial "$serial" -index-serial "$serial" -lifetime 720h -out "$RUNNER_TEMP/capabilities.json"
+          trinetra-registry sign -key "$RUNNER_TEMP/pointer.key" -kind capabilities -in "$RUNNER_TEMP/capabilities.json" -out "$RUNNER_TEMP/capabilities.json.sig"
+          gh release upload index "$RUNNER_TEMP/capabilities.json" "$RUNNER_TEMP/capabilities.json.sig" --clobber
           rm -f "$RUNNER_TEMP/pointer.key"

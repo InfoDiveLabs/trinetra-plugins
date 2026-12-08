@@ -2,7 +2,7 @@
 # Usage: scripts/build-all.sh <out-dir> [plugin-id ...]
 # Env:   ARCHES        linux architectures to build (default "amd64")
 #        TRINETRA_DIR  checkout of the trinetra repo (default .trinetra)
-# Builds, tests and hashes plugins into <out-dir>/<id>/ (plugin.json, bin/, files/).
+# Builds, tests and hashes plugins into <out-dir>/<id>/ (plugin.json, bin/, files/, contracts/).
 # Requires the registry tool on PATH.
 set -euo pipefail
 
@@ -27,10 +27,10 @@ fi
 
 for id in "${ids[@]}"; do
 	src="$root/plugins/$id"
-	trinetra-registry check -dir "$src"
 	rm -rf "$td/plugins/$id" "$out/$id"
 	mkdir -p "$td/plugins"
 	cp -R "$src" "$td/plugins/$id"
+	(cd "$td" && trinetra-registry check -dir "plugins/$id" -catalog "$root/capabilities" -plugins "$root/plugins")
 	for arch in $arches; do
 		(
 			cd "$td"
@@ -45,6 +45,9 @@ for id in "${ids[@]}"; do
 	cp "$src/plugin.json" "$out/$id/plugin.json"
 	if [ -d "$src/files" ]; then
 		cp -R "$src/files" "$out/$id/files"
+	fi
+	if [ -d "$src/contracts" ]; then
+		cp -R "$src/contracts" "$out/$id/contracts"
 	fi
 	trinetra-registry hash -dir "$out/$id" -manifest plugin.json
 done
