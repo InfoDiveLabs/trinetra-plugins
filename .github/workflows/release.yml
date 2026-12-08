@@ -71,9 +71,9 @@ jobs:
             -base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/{id}-v{version}/" \
             -serial "$serial" -lifetime 21d "${prev[@]}" -revoked revoked.json -out "$RUNNER_TEMP/index.json"
           trinetra-registry sign -key "$RUNNER_TEMP/pointer.key" -kind index -in "$RUNNER_TEMP/index.json" -out "$RUNNER_TEMP/index.json.sig"
-          gh release view index >/dev/null 2>&1 || gh release create index --title index --notes "Signed plugin index"
-          gh release upload index "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/index.json.sig" --clobber
           trinetra-registry catalog -dir capabilities -plugins plugins -serial "$serial" -index-serial "$serial" -lifetime 720h -out "$RUNNER_TEMP/capabilities.json"
           trinetra-registry sign -key "$RUNNER_TEMP/pointer.key" -kind capabilities -in "$RUNNER_TEMP/capabilities.json" -out "$RUNNER_TEMP/capabilities.json.sig"
+          gh release view index >/dev/null 2>&1 || gh release create index --title index --notes "Signed plugin index"
           gh release upload index "$RUNNER_TEMP/capabilities.json" "$RUNNER_TEMP/capabilities.json.sig" --clobber
+          gh release upload index "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/index.json.sig" --clobber
           rm -f "$RUNNER_TEMP/pointer.key"
