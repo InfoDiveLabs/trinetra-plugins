@@ -80,7 +80,7 @@ The index expires 21 days after it is signed, and `resign.yml` re-signs it every
 
 ## Updating the Trinetra version the workflows use
 
-All four workflows build `trinetra-registry` from the Trinetra repository at `TRINETRA_REF`, pinned to a commit or tag. Move it forward in one pull request that changes all four files, after checking that the new Trinetra version's `host_api` still serves the published plugins (`trinetra-registry check` runs in `pr.yml`). Use a release tag once one ships the plugin system.
+All four workflows build `trinetra-registry` from the Trinetra repository at `TRINETRA_REF`, pinned to a commit or tag. Move it forward in one pull request that changes all four files, after checking that the new Trinetra version's `host_api` still serves the published plugins (`trinetra-registry check` runs in `pr.yml`). Pin release tags (currently `v0.7.0-beta.2`), not branches.
 
 ## Key rotation and compromise
 
