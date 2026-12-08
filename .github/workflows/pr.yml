@@ -43,7 +43,7 @@ jobs:
           known=$({ trinetra-registry 2>&1 || true; } | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p' | sort -u)
           used=$(grep -rhoE '(^|[[:space:](])trinetra-registry[[:space:]]+[a-z][a-z-]*' .github/workflows scripts | awk '{print $NF}' | sort -u)
           bad=$(comm -13 <(echo "$known") <(echo "$used"))
-          if [ -n "$bad" ]; then echo "unknown trinetra-registry subcommands: $bad"; exit 1; fi
+          if [ -n "$bad" ]; then echo "workflows call unknown registry-tool commands: $bad"; exit 1; fi
           echo "subcommands in use: $(echo $used)"
       - name: revoked.json is a JSON array
         run: python3 -c 'import json,sys; v=json.load(open("revoked.json")); sys.exit(0 if isinstance(v, list) else 1)'
