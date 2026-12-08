@@ -1,7 +1,6 @@
 name: pr
 on:
   pull_request:
-    paths: ["plugins/**", "scripts/**", ".github/workflows/**", "revoked.json"]
 permissions:
   contents: read
 env:
