@@ -40,7 +40,7 @@ jobs:
       - name: Workflows only use subcommands the pinned tool has
         run: |
           set -euo pipefail
-          known=$(trinetra-registry 2>&1 | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p' | sort -u)
+          known=$({ trinetra-registry 2>&1 || true; } | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p' | sort -u)
           used=$(grep -rhoE '(^|[[:space:](])trinetra-registry[[:space:]]+[a-z][a-z-]*' .github/workflows scripts | awk '{print $NF}' | sort -u)
           bad=$(comm -13 <(echo "$known") <(echo "$used"))
           if [ -n "$bad" ]; then echo "unknown trinetra-registry subcommands: $bad"; exit 1; fi
