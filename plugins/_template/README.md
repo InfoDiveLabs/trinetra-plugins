@@ -7,3 +7,8 @@ Permissions: none.
 Configuration: none.
 
 Run it against a local daemon with `trinetra plugin dev .`.
+
+## Permissions
+
+<!-- trinetra:permissions -->
+<!-- /trinetra:permissions -->
