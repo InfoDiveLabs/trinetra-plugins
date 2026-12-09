@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/sweep-apply.sh <plan-file>
-# Env:   GH_TOKEN, TRINETRA_POINTER_SIGNING_KEY, GITHUB_REPOSITORY, FORCE_INDEX (1 or empty), REINDEX_AFTER_DAYS (default 6)
+# Env:   GH_TOKEN, TRINETRA_POINTER_SIGNING_KEY, GITHUB_REPOSITORY, FORCE_INDEX (1 or empty), REINDEX_AFTER_DAYS (default 6),
+#        TRINETRA_DIR (Trinetra checkout holding the first-party plugins; default .trinetra)
 # Applies sweep-plan.sh lines: publishes co-signed drafts, verifies unindexed releases, then rebuilds and re-signs the index.
 # Plan lines and downloaded archives are untrusted. Exits 1 if any release failed; an index-step failure exits at once.
 set -euo pipefail
@@ -11,10 +12,20 @@ plan=$1
 # shellcheck source=lib.sh
 source "$root/scripts/lib.sh"
 
+td=$(cd "${TRINETRA_DIR:-$root/.trinetra}" && pwd)
 umask 077
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-td=$work/td
+cleanup() {
+	local id
+	if [ -f "$td/.staged-community" ]; then
+		while IFS= read -r id; do
+			[ -n "$id" ] && rm -rf "${td:?}/plugins/$id"
+		done <"$td/.staged-community"
+		rm -f "$td/.staged-community"
+	fi
+	rm -rf "$work"
+}
+trap cleanup EXIT
 keyfile=$work/pointer.key
 if [ -n "${TRINETRA_POINTER_SIGNING_KEY:-}" ]; then
 	printf '%s\n' "$TRINETRA_POINTER_SIGNING_KEY" >"$keyfile"
@@ -37,9 +48,9 @@ reg() { env -u GH_TOKEN trinetra-registry "$@"; }
 line_re='^(publish|index) ([A-Za-z0-9._-]+) ([a-z][a-z0-9-]*) ([A-Za-z0-9._-]+)$'
 name_re='^(\./?|(\./)?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?)$'
 
-# safe_extract <tgz> <dest>: only regular files and directories, no absolute or .. paths.
-safe_extract() {
-	local tgz=$1 dest=$2 names types t n
+# check_listing <tgz>: only regular files and directories, no absolute or .. paths.
+check_listing() {
+	local tgz=$1 names types t n
 	names=$(tar -tzf "$tgz" 2>/dev/null) || return 1
 	types=$(tar -tvzf "$tgz" 2>/dev/null | cut -c1) || return 1
 	[ "$(wc -l <<<"$names")" = "$(wc -l <<<"$types")" ] || return 1
@@ -50,6 +61,17 @@ safe_extract() {
 	while IFS= read -r t; do
 		case "$t" in - | d) ;; *) return 1 ;; esac
 	done <<<"$types"
+}
+
+# manifest_matches <manifest> <id> <version>
+manifest_matches() {
+	[ "$(jq -r '(.id // "") + " " + (.version // "")' "$1" 2>/dev/null || true)" = "$2 $3" ]
+}
+
+# safe_extract <tgz> <dest>: extracts after check_listing.
+safe_extract() {
+	local tgz=$1 dest=$2
+	check_listing "$tgz" || return 1
 	tar -xzf "$tgz" -C "$dest" --no-same-owner 2>/dev/null || return 1
 	if [ -n "$(find "$dest" \( ! -type f ! -type d -o -type f -links +1 -o -name '*
 *' \) -print -quit)" ]; then
@@ -75,6 +97,10 @@ publish_one() {
 	fi
 	if ! safe_extract "$dl/$id-$v-build.tgz" "$b"; then
 		reason="the build archive is not a plain set of files"
+		return 1
+	fi
+	if ! manifest_matches "$b/plugin.json" "$id" "$v"; then
+		reason="the manifest id or version does not match the tag"
 		return 1
 	fi
 	rm -f "$b/plugin.json.maint.sig"
@@ -103,7 +129,9 @@ publish_one() {
 		reason="publishing the draft failed"
 		return 1
 	fi
-	mv "$pk"/*.tgz "$new"/
+	if ! mv "$pk"/*.tgz "$new"/; then
+		fail "$tag: published but not staged for the index; the next run will index it"
+	fi
 }
 
 # index_one <tag> <id> <version>: collects a published release's packages for the index.
@@ -117,6 +145,13 @@ index_one() {
 		fail "$tag: published but its packages do not verify; delete this release"
 		return 0
 	fi
+	local f
+	for f in "$dl"/*.tgz; do
+		if ! check_listing "$f" || ! tar -xzOf "$f" plugin.json >"$dl/m.json" 2>/dev/null || ! manifest_matches "$dl/m.json" "$id" "$v"; then
+			fail "$tag: published but a package manifest does not match the tag; delete this release"
+			return 0
+		fi
+	done
 	mv "$dl"/*.tgz "$new"/
 }
 
@@ -162,7 +197,7 @@ prev=""
 if err=$(gh release view index 2>&1 >/dev/null); then
 	mkdir -p "$work/prev"
 	if ! gh release download index -p index.json -D "$work/prev" || [ ! -s "$work/prev/index.json" ]; then
-		echo "::error::cannot download the current index; leaving it in place"
+		echo "::error::cannot download the current index; leaving it in place. Re-upload the previous index pair, or run with FORCE_INDEX after checking the release"
 		exit 1
 	fi
 	prev=$work/prev/index.json
@@ -171,10 +206,16 @@ elif [[ $err != *"release not found"* ]]; then
 	exit 1
 fi
 
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || {
+	echo "::error::GITHUB_REPOSITORY is not owner/name"
+	exit 1
+}
 have_new=0
 [ -z "$(find "$new" -type f -print -quit)" ] || have_new=1
 rebuild=0
-if [ "$have_new" = 1 ] || [ "${FORCE_INDEX:-}" = 1 ]; then
+if [ -z "$prev" ] && [ "$have_new" = 0 ]; then
+	rebuild=0
+elif [ "$have_new" = 1 ] || [ "${FORCE_INDEX:-}" = 1 ]; then
 	rebuild=1
 elif [ -n "$prev" ]; then
 	age=""
@@ -193,7 +234,10 @@ if [ ! -s "$keyfile" ]; then
 	echo "::error::no signing key available"
 	exit 1
 fi
-mkdir -p "$td"
+if [ -z "$prev" ] && ! gh release create index --title index --notes "Signed plugin index"; then
+	echo "::error::cannot create the index release; it may already exist, so the index was not replaced"
+	exit 1
+fi
 serial=$(date +%s)
 args=(-base-url "https://github.com/$repo/releases/download/{id}-v{version}/" -serial "$serial" -lifetime 21d)
 [ "$have_new" = 0 ] || args+=(-packages "$new")
@@ -203,8 +247,7 @@ reg sign -key "$keyfile" -kind index -in "$work/index.json" -out "$work/index.js
 stage_sources
 reg catalog -dir "$root/capabilities" -plugins "$td/plugins" -serial "$serial" -index-serial "$serial" -lifetime 720h -out "$work/capabilities.json"
 reg sign -key "$keyfile" -kind capabilities -in "$work/capabilities.json" -out "$work/capabilities.json.sig"
-gh release view index >/dev/null 2>&1 || gh release create index --title index --notes "Signed plugin index"
-gh release upload index "$work/capabilities.json" "$work/capabilities.json.sig" --clobber
-gh release upload index "$work/index.json" "$work/index.json.sig" --clobber
+gh release upload index "$work/capabilities.json.sig" "$work/capabilities.json" --clobber
+gh release upload index "$work/index.json.sig" "$work/index.json" --clobber
 
 exit "$failed"

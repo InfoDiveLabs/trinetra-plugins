@@ -15,6 +15,8 @@ export TRINETRA_POINTER_SIGNING_KEY=$key
 export GITHUB_REPOSITORY=org/repo
 export FAKE_LOG=$tmp/log FAKE_STATE=$tmp/state FAKE_ASSETS=$tmp/assets
 export FAKE_INDEX=$tmp/index.json
+export TRINETRA_DIR=$tmp/trin
+mkdir -p "$TRINETRA_DIR/plugins"
 
 ts() { # seconds-ago
 	local t=$(($(date +%s) - $1))
@@ -214,3 +216,71 @@ FAKE_DL_FAIL=build.tgz
 run "$(drafts a b)"
 assert_eq dlfail-rc 1 "$rc"
 assert_eq dlfail-undraft 0 "$(count '--draft=false')"
+
+setup
+setup
+FORCE_INDEX=1 run ''
+assert_eq force-noprev-sign 0 "$(count 'registry sign')"
+assert_eq force-noprev-create 0 "$(count '^release create')"
+
+setup
+index_json "$(ts 100)"
+rm "$FAKE_STATE/index.json"
+FAKE_GH_FAIL="release create index" run "$(drafts a)"
+assert_eq bootstrap-fail-rc 1 "$rc"
+assert_eq bootstrap-fail-upload 0 "$(count '^release upload index')"
+
+setup
+index_json "$(ts 100)"
+run "$(drafts a)"
+assert_eq withprev-nocreate 0 "$(count '^release create')"
+
+mismatch() { # kind plan
+	setup
+	index_json "$(ts 100)"
+	mkdir -p "$FAKE_ASSETS/a-v1.0.0" "$tmp/mm"
+	rm -rf "$tmp/mm"/*
+	printf '{"id":"other","version":"1.0.0"}\n' >"$tmp/mm/plugin.json"
+	echo sig >"$tmp/mm/plugin.json.ci.sig"
+	case "$1" in
+	publish) tar -C "$tmp/mm" -czf "$FAKE_ASSETS/a-v1.0.0/a-1.0.0-build.tgz" . ;;
+	index) for arch in amd64 arm64 arm; do tar -C "$tmp/mm" -czf "$FAKE_ASSETS/a-v1.0.0/a-1.0.0-linux-$arch.tgz" .; done ;;
+	esac
+	run "$2"
+}
+mismatch publish "$(drafts a)"
+assert_eq mm-publish-rc 1 "$rc"
+assert_eq mm-publish-undraft 0 "$(count '--draft=false')"
+assert_eq mm-publish-package 0 "$(count '^registry package')"
+mismatch index $'index a-v1.0.0 a 1.0.0\n'
+assert_eq mm-index-rc 1 "$rc"
+assert_eq mm-index-sign 0 "$(count 'registry sign')"
+case "$out" in *"::error::a-v1.0.0: published but a package manifest does not match the tag"*) ;; *) assert_eq mm-index-msg error "$out" ;; esac
+
+setup
+index_json "$(ts 100)"
+GITHUB_REPOSITORY='a/b;c' run "$(drafts a)"
+assert_eq badrepo-rc 1 "$rc"
+assert_eq badrepo-upload 0 "$(count '^release upload index')"
+
+setup
+index_json "$(ts 100)"
+run "$(drafts a)"
+assert_eq sigfirst 1 "$(awk '/^release upload index/ { if ($0 ~ /index.json.sig .*index.json --clobber/) ok=1 } END { print ok+0 }' "$FAKE_LOG")"
+
+if command -v trinetra-registry >/dev/null 2>&1 && trinetra-registry 2>&1 | grep -q catalog; then
+	real=${REAL_TRINETRA_DIR:-$here/../../.trinetra}
+	if [ -d "$real/plugins" ]; then
+		real=$(cd "$real" && pwd)
+		setup
+		td=$real
+		root=$(cd "$here/../.." && pwd)
+		source "$root/scripts/lib.sh"
+		stage_sources
+		rc=0
+		(cd "$root" && env -u GH_TOKEN trinetra-registry catalog -dir capabilities -plugins "$real/plugins" -serial 1 -index-serial 1 -lifetime 720h -out "$tmp/cat.json" >/dev/null 2>&1) || rc=$?
+		while IFS= read -r id; do [ -n "$id" ] && rm -rf "${real:?}/plugins/$id"; done <"$real/.staged-community"
+		rm -f "$real/.staged-community"
+		assert_eq real-catalog 0 "$rc"
+	fi
+fi

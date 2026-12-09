@@ -50,9 +50,21 @@ if [ "${1:-}" = release ] && [ "${2:-}" = download ]; then
 				*-build.tgz)
 					b=$(mktemp -d)
 					mkdir -p "$b/bin"
-					echo '{}' >"$b/plugin.json"
+					pid=${n%%-[0-9]*}
+					ver=${n#"$pid"-}
+					ver=${ver%-build.tgz}
+					printf '{"id":"%s","version":"%s"}\n' "$pid" "$ver" >"$b/plugin.json"
 					echo sig >"$b/plugin.json.ci.sig"
 					echo bin >"$b/bin/x"
+					tar -C "$b" -czf "$dir/$n" .
+					rm -rf "$b"
+					;;
+				*-linux-*.tgz)
+					b=$(mktemp -d)
+					pid=${n%%-[0-9]*}
+					ver=${n#"$pid"-}
+					ver=${ver%%-linux-*}
+					printf '{"id":"%s","version":"%s"}\n' "$pid" "$ver" >"$b/plugin.json"
 					tar -C "$b" -czf "$dir/$n" .
 					rm -rf "$b"
 					;;
