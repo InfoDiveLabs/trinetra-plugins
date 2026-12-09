@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Usage: source scripts/lib.sh   (expects root and td to be set)
+# Helpers shared by the build scripts.
+
+version_re='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?'
+
+community_ids() {
+	local d id
+	for d in "$root"/plugins/*/; do
+		id=$(basename "$d")
+		case "$id" in _*) continue ;; esac
+		[ -f "$d/plugin.json" ] && echo "$id"
+	done
+	return 0
+}
+
+stage_sources() {
+	local id
+	mkdir -p "$td/plugins"
+	touch "$td/.staged-community"
+	for id in $(community_ids); do
+		grep -qxF "$id" "$td/.staged-community" && continue
+		if [ -e "$td/plugins/$id" ]; then
+			echo "$id: a registry plugin may not use the id of a first-party plugin" >&2
+			return 1
+		fi
+		cp -R "$root/plugins/$id" "$td/plugins/$id"
+		echo "$id" >>"$td/.staged-community"
+	done
+}
+
+all_ids() {
+	local d id
+	for d in "$td"/plugins/*/; do
+		id=$(basename "$d")
+		case "$id" in _*) continue ;; esac
+		[ -f "$d/plugin.json" ] && echo "$id"
+	done
+	return 0
+}
+
+manifest_version() {
+	jq -r .version "$1"
+}
+
+split_tag() {
+	if [[ $1 =~ ^(.+)-v($version_re)$ ]]; then
+		tag_id=${BASH_REMATCH[1]}
+		tag_version=${BASH_REMATCH[2]}
+		return 0
+	fi
+	return 1
+}
