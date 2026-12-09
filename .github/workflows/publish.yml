@@ -10,7 +10,7 @@ concurrency:
   group: registry-publish
   cancel-in-progress: false
 env:
-  TRINETRA_REF: 5396d73bab7509a3238b04bf6b66e878a014da67 # pin to a Trinetra release tag or commit that ships the plugin system
+  TRINETRA_REF: v0.7.0-beta.3 # pin to a Trinetra release tag that ships the plugin system
 jobs:
   publish:
     runs-on: ubuntu-latest
