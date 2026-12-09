@@ -1,5 +1,7 @@
 # Contributing a plugin
 
+This registry takes community plugins. First-party plugins (`uptime`, `slo`, `prometheus` and the rest of the set shipped with Trinetra) live in the [Trinetra repository](https://github.com/InfoDiveLabs/trinetra) under `plugins/<id>` and are built from there. Do not open a pull request here for them, and do not reuse a first-party id: CI rejects it.
+
 ## Author checklist
 
 Manifest (`plugin.json`):
@@ -31,11 +33,11 @@ Reviewers ask for a one-line reason per permission. State it in the plugin READM
 
 ## Local workflow
 
-You need a Trinetra checkout at the commit the workflows pin (`TRINETRA_REF` in `.github/workflows/pr.yml`) and its `trinetra-registry` tool:
+You need a checkout of the latest published Trinetra release tag (the version CI uses) and its `trinetra-registry` tool:
 
 ```
 git clone https://github.com/InfoDiveLabs/trinetra .trinetra
-git -C .trinetra checkout <TRINETRA_REF>
+git -C .trinetra checkout <latest release tag>
 (cd .trinetra && go install ./cmd/trinetra-registry)
 
 trinetra-registry check -dir plugins/<id>          # validate the manifest

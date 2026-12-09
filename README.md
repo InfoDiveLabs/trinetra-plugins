@@ -22,7 +22,7 @@ plugins/<id>/            plugin source: plugin.json, main.go, tests, optional fi
 plugins/_template/       starting point for a new plugin
 revoked.json             list of revoked plugin versions
 scripts/build-all.sh     builds, tests and hashes plugins
-.github/workflows/       pr.yml, publish.yml, release.yml, resign.yml
+.github/workflows/       pr.yml, release.yml
 ```
 
 Packages are release assets named `<id>-v<version>`. The index is the `index` release (`index.json` and `index.json.sig`).
@@ -43,15 +43,15 @@ Or use **Integrations** in the web UI. See the [plugin handbook](https://github.
 1. Copy `plugins/_template` to `plugins/<id>` and implement it. Read `CONTRIBUTING.md` first.
 2. Open a pull request. CI runs `go vet`, `go test` and `go build` for linux on amd64, arm64 and arm, validates the manifest and its `host_api` range, and checks that the binaries hash. PR builds have no secrets.
 3. A maintainer reviews the code and the requested permissions.
-4. On merge to `main`, `publish.yml` builds every new plugin version, writes the binary hashes into the manifest, signs it with the CI key and uploads the build to a draft release `<id>-v<version>`.
+4. On merge to `main`, `release.yml` builds every new plugin version, writes the binary hashes into the manifest, signs it with the CI key and uploads the build to a draft release `<id>-v<version>`.
 5. A maintainer runs `trinetra-release cosign <id>-v<version> --key FILE` (or `trinetra-release cosign --key FILE` to pick from the pending drafts). It shows the id, version, publisher, permissions and binary hashes, asks for `<id>@<version>` to be retyped, signs with the maintainer key and starts `release.yml`.
-6. `release.yml` packages each platform, refuses anything whose two signatures do not verify against the release keys, publishes the release and signs a new index with the pointer key.
+6. That `release.yml` run packages each platform, refuses anything whose two signatures do not verify against the release keys, publishes the release and signs a new index with the pointer key.
 
 Nothing reaches the verified catalog without a maintainer signature.
 
-## Weekly re-sign
+## Re-signing
 
-The index expires after 21 days. `resign.yml` runs weekly and re-issues the same content with a new serial and expiry, so hosts never see an expired catalog while the registry is healthy. If it stops running, hosts show a stale catalog warning after the expiry.
+The index expires after 21 days. `release.yml` runs daily and re-issues the same content with a new serial and expiry, so hosts never see an expired catalog while the registry is healthy. If it stops running, hosts show a stale catalog warning after the expiry.
 
 ## Key rotation
 
