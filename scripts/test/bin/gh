@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Test stub for gh: logs its arguments to $FAKE_LOG; answers "release view <tag>" from $FAKE_STATE/<tag>.json.
+printf '%s\n' "$*" >>"$FAKE_LOG"
+prev=""
+for a in "$@"; do
+	if [ "$prev" = --notes-file ]; then
+		cat "$a" >>"$FAKE_LOG.notes"
+	fi
+	prev=$a
+done
+if [ "${1:-}" = release ] && [ "${2:-}" = view ]; then
+	cat "$FAKE_STATE/$3.json" 2>/dev/null || exit 1
+fi
+exit 0
