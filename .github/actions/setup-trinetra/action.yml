@@ -31,21 +31,18 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
+        strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
         if [ -n "$IN_REF" ]; then
-          if ! [[ $IN_REF =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$ ]] && ! [[ $IN_REF =~ ^[0-9a-f]{40}$ ]]; then
-            echo "ref is neither a Trinetra tag nor a 40-hex commit" >&2
-            exit 1
-          fi
           ref=$IN_REF
         else
           ref=$(gh api repos/InfoDiveLabs/trinetra/releases --paginate | TRINETRA_REF_OVERRIDE="$IN_OVERRIDE" bash "$ACTION_PATH/../../../scripts/trinetra-ref.sh")
         fi
         if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then
           checkout=$ref
-        elif [[ $ref =~ ^v[0-9] ]]; then
+        elif [[ $ref =~ $strict ]]; then
           checkout=refs/tags/$ref
         else
-          echo "resolved ref failed validation" >&2
+          echo "ref is neither a Trinetra tag nor a 40-hex commit" >&2
           exit 1
         fi
         echo "ref=$ref" >> "$GITHUB_OUTPUT"

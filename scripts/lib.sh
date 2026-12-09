@@ -18,8 +18,11 @@ stage_sources() {
 	local id
 	mkdir -p "$td/plugins"
 	touch "$td/.staged-community"
+	while IFS= read -r id; do
+		[ -n "$id" ] && rm -rf "${td:?}/plugins/$id"
+	done <"$td/.staged-community"
+	: >"$td/.staged-community"
 	for id in $(community_ids); do
-		grep -qxF "$id" "$td/.staged-community" && continue
 		if [ -e "$td/plugins/$id" ]; then
 			echo "$id: a registry plugin may not use the id of a first-party plugin" >&2
 			return 1

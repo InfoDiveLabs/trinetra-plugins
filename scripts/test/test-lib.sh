@@ -22,12 +22,16 @@ assert_eq community net "$(community_ids)"
 stage_sources
 assert_eq staged-file net "$(cat "$td/.staged-community")"
 test -f "$td/plugins/net/plugin.json"
-echo marker >"$td/plugins/net/marker"
+echo '{"id":"net","version":"1.2.4"}' >"$root/plugins/net/plugin.json"
 stage_sources
-test -f "$td/plugins/net/marker"
+assert_eq resync 1.2.4 "$(manifest_version "$td/plugins/net/plugin.json")"
 assert_eq all net$'\n'core "$(all_ids | sort -r)"
-assert_eq version 1.2.3 "$(manifest_version "$root/plugins/net/plugin.json")"
+assert_eq version 1.2.4 "$(manifest_version "$root/plugins/net/plugin.json")"
 
+mv "$root/plugins/net" "$tmp/net.gone"
+stage_sources
+assert_eq deleted core "$(all_ids)"
+mv "$tmp/net.gone" "$root/plugins/net"
 mkdir -p "$root/plugins/core"
 echo '{}' >"$root/plugins/core/plugin.json"
 rc=0

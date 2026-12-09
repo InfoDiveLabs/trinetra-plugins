@@ -52,7 +52,7 @@ build_one() {
 }
 
 failed=()
-for id in "${ids[@]}"; do
+for id in ${ids[@]+"${ids[@]}"}; do
 	if [ "${KEEP_GOING:-0}" = 1 ]; then
 		if ! (build_one "$id"); then
 			rm -rf "$out/$id"
