@@ -1,79 +1,189 @@
 name: release
 on:
+  push:
+    branches: [main]
+    paths: ["plugins/**", "capabilities/**", "revoked.json", "scripts/**", ".github/**"]
+  schedule: [{ cron: "23 4 * * *" }]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Co-signed draft to publish, e.g. uptime-v0.1.0"
-        required: true
-permissions:
-  contents: write
+        description: "Ignored. Kept so older trinetra-release builds can start this workflow."
+        required: false
+      dry_run:
+        description: "Plan and build only; write nothing"
+        type: boolean
+        default: false
+permissions: {}
 concurrency:
-  group: registry-publish
+  group: ${{ inputs.dry_run && 'registry-dryrun' || 'registry-publish' }}
   cancel-in-progress: false
-env:
-  TRINETRA_REF: v0.7.0-beta.3 # pin to a Trinetra release tag that ships the plugin system
 jobs:
-  release:
+  plan:
     runs-on: ubuntu-latest
-    environment: registry
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      commit: ${{ steps.out.outputs.commit }}
+      build_ids: ${{ steps.out.outputs.build_ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-trinetra
         with:
-          repository: InfoDiveLabs/trinetra
-          ref: ${{ env.TRINETRA_REF }}
-          path: .trinetra
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: .trinetra/go.mod }
-      - name: Build registry tool
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bin"
-          (cd .trinetra && go build -o "$RUNNER_TEMP/bin/trinetra-registry" ./cmd/trinetra-registry)
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Package the co-signed build
+          token: ${{ github.token }}
+          ref-override: ${{ vars.TRINETRA_REF_OVERRIDE }}
+      - name: List releases
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          case "$TAG" in *-v*) ;; *) echo "tag must look like <id>-v<version>"; exit 1 ;; esac
-          id=${TAG%-v*}; version=${TAG##*-v}
-          mkdir -p "$RUNNER_TEMP/in" "$RUNNER_TEMP/b" "$RUNNER_TEMP/new"
-          gh release download "$TAG" -p "$id-$version-build.tgz" -p plugin.json.maint.sig -D "$RUNNER_TEMP/in"
-          tar -xzf "$RUNNER_TEMP/in/$id-$version-build.tgz" -C "$RUNNER_TEMP/b"
-          cp "$RUNNER_TEMP/in/plugin.json.maint.sig" "$RUNNER_TEMP/b/"
-          for arch in amd64 arm64 arm; do
-            trinetra-registry package -dir "$RUNNER_TEMP/b" -os linux -arch "$arch" -out "$RUNNER_TEMP/new/$id-$version-linux-$arch.tgz"
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
+      - name: Fetch the current index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d "$RUNNER_TEMP/index.XXXXXX")
+          if gh release download index -p index.json -D "$dir" 2> "$RUNNER_TEMP/index.err"; then
+            echo "$dir/index.json" > "$RUNNER_TEMP/index.path"
+          elif [ "$(cat "$RUNNER_TEMP/index.err")" = "release not found" ]; then
+            echo "-" > "$RUNNER_TEMP/index.path"
+          else
+            cat "$RUNNER_TEMP/index.err" >&2
+            exit 1
+          fi
+      - name: Plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
+          bash scripts/sweep-plan.sh "$RUNNER_TEMP/releases.json" "$(cat "$RUNNER_TEMP/index.path")" > "$RUNNER_TEMP/sweep.plan"
+          {
+            echo "### Trinetra"
+            echo "ref \`$TRINETRA_REF\` commit \`$TRINETRA_COMMIT\`"
+            echo "### Draft plan"
+            echo '```'
+            cat "$RUNNER_TEMP/draft.plan"
+            echo '```'
+            echo "### Sweep plan"
+            echo '```'
+            cat "$RUNNER_TEMP/sweep.plan"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - id: out
+        name: Outputs
+        run: |
+          set -euo pipefail
+          ids=$(awk '$1 == "create" || $1 == "replace" { print $3 }' "$RUNNER_TEMP/draft.plan" | sort -u | paste -sd' ' -)
+          if [ -n "$ids" ] && ! printf '%s\n' "$ids" | grep -Eq '^[a-z0-9-]+( [a-z0-9-]+)*$'; then
+            echo "plan produced an invalid plugin id" >&2
+            exit 1
+          fi
+          echo "commit=$TRINETRA_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "build_ids=$ids" >> "$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    if: needs.plan.outputs.build_ids != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-trinetra
+        with:
+          token: ${{ github.token }}
+          ref: ${{ needs.plan.outputs.commit }}
+      - name: Build
+        env:
+          BUILD_IDS: ${{ needs.plan.outputs.build_ids }}
+        run: |
+          set -euo pipefail
+          bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          KEEP_GOING=1 ARCHES="amd64 arm64 arm" bash scripts/build-all.sh "$RUNNER_TEMP/build" $BUILD_IDS || status=$?
+          for id in $BUILD_IDS; do
+            if [ -d "$RUNNER_TEMP/build/$id" ]; then
+              cp "$RUNNER_TEMP/desired/$id.json" "$RUNNER_TEMP/build/$id/build-info.json"
+            fi
           done
-          # index refuses packages whose CI and maintainer signatures do not verify against the release keys
-          trinetra-registry index -packages "$RUNNER_TEMP/new" -base-url "https://example.invalid/" -serial 1 -lifetime 1d -out "$RUNNER_TEMP/check.json"
-          gh release upload "$TAG" "$RUNNER_TEMP"/new/*.tgz --clobber
-          gh release edit "$TAG" --draft=false
-      - name: Rebuild and sign the index
+          tar -C "$RUNNER_TEMP/build" -cf builds.tar .
+          exit "${status:-0}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        if: always()
+        with:
+          name: builds
+          path: builds.tar
+          retention-days: 3
+          if-no-files-found: ignore
+  apply:
+    needs: [plan, build]
+    if: ${{ !cancelled() && !inputs.dry_run && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: registry
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-trinetra
+        with:
+          token: ${{ github.token }}
+          ref: ${{ needs.plan.outputs.commit }}
+      - name: Unpack builds
+        if: ${{ needs.build.result != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/dl"
+          gh run download "$GITHUB_RUN_ID" -n builds -D "$RUNNER_TEMP/dl"
+          mkdir "$RUNNER_TEMP/build"
+          tar -xf "$RUNNER_TEMP/dl/builds.tar" -C "$RUNNER_TEMP/build"
+      - name: Prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/build"
+          bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
+          bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
+      - name: Apply drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRINETRA_CI_SIGNING_KEY: ${{ secrets.TRINETRA_CI_SIGNING_KEY }}
+        run: bash scripts/drafts-apply.sh "$RUNNER_TEMP/draft.plan" "$RUNNER_TEMP/build" "$RUNNER_TEMP/desired"
+      - name: Plan sweep
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
+          dir=$(mktemp -d "$RUNNER_TEMP/index.XXXXXX")
+          if gh release download index -p index.json -D "$dir" 2> "$RUNNER_TEMP/index.err"; then
+            index=$dir/index.json
+          elif [ "$(cat "$RUNNER_TEMP/index.err")" = "release not found" ]; then
+            index=-
+          else
+            cat "$RUNNER_TEMP/index.err" >&2
+            exit 1
+          fi
+          bash scripts/sweep-plan.sh "$RUNNER_TEMP/releases.json" "$index" > "$RUNNER_TEMP/sweep.plan"
+      - name: Apply sweep
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           TRINETRA_POINTER_SIGNING_KEY: ${{ secrets.TRINETRA_POINTER_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$RUNNER_TEMP/prev"
-          prev=()
-          if gh release download index -p index.json -D "$RUNNER_TEMP/prev" 2>/dev/null; then
-            prev=(-prev "$RUNNER_TEMP/prev/index.json")
-          fi
-          printf '%s\n' "$TRINETRA_POINTER_SIGNING_KEY" > "$RUNNER_TEMP/pointer.key"
-          serial=$(date +%s)
-          trinetra-registry index -packages "$RUNNER_TEMP/new" \
-            -base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/{id}-v{version}/" \
-            -serial "$serial" -lifetime 21d "${prev[@]}" -revoked revoked.json -out "$RUNNER_TEMP/index.json"
-          trinetra-registry sign -key "$RUNNER_TEMP/pointer.key" -kind index -in "$RUNNER_TEMP/index.json" -out "$RUNNER_TEMP/index.json.sig"
-          trinetra-registry catalog -dir capabilities -plugins plugins -serial "$serial" -index-serial "$serial" -lifetime 720h -out "$RUNNER_TEMP/capabilities.json"
-          trinetra-registry sign -key "$RUNNER_TEMP/pointer.key" -kind capabilities -in "$RUNNER_TEMP/capabilities.json" -out "$RUNNER_TEMP/capabilities.json.sig"
-          gh release view index >/dev/null 2>&1 || gh release create index --title index --notes "Signed plugin index"
-          gh release upload index "$RUNNER_TEMP/capabilities.json" "$RUNNER_TEMP/capabilities.json.sig" --clobber
-          gh release upload index "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/index.json.sig" --clobber
-          rm -f "$RUNNER_TEMP/pointer.key"
+          FORCE_INDEX: ${{ github.event_name != 'schedule' && '1' || '' }}
+        run: bash scripts/sweep-apply.sh "$RUNNER_TEMP/sweep.plan"
