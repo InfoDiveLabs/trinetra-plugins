@@ -1,0 +1,70 @@
+name: setup-trinetra
+description: Resolve a Trinetra release, check it out to .trinetra, and build trinetra-registry.
+inputs:
+  ref:
+    description: Tag or 40-hex commit to use; skips resolving.
+    required: false
+    default: ""
+  ref-override:
+    description: Tag to use instead of the highest signed release.
+    required: false
+    default: ""
+  token:
+    description: Token for reading release metadata.
+    required: true
+outputs:
+  ref:
+    description: Resolved tag or commit.
+    value: ${{ steps.resolve.outputs.ref }}
+  commit:
+    description: Commit SHA of the Trinetra checkout.
+    value: ${{ steps.commit.outputs.commit }}
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        IN_REF: ${{ inputs.ref }}
+        IN_OVERRIDE: ${{ inputs.ref-override }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
+        if [ -n "$IN_REF" ]; then
+          ref=$IN_REF
+        else
+          ref=$(gh api repos/InfoDiveLabs/trinetra/releases --paginate | TRINETRA_REF_OVERRIDE="$IN_OVERRIDE" bash "$ACTION_PATH/../../../scripts/trinetra-ref.sh")
+        fi
+        if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then
+          checkout=$ref
+        elif [[ $ref =~ $strict ]]; then
+          checkout=refs/tags/$ref
+        else
+          echo "ref is neither a Trinetra tag nor a 40-hex commit" >&2
+          exit 1
+        fi
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
+        echo "checkout=$checkout" >> "$GITHUB_OUTPUT"
+        echo "TRINETRA_REF=$ref" >> "$GITHUB_ENV"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: InfoDiveLabs/trinetra
+        ref: ${{ steps.resolve.outputs.checkout }}
+        path: .trinetra
+        persist-credentials: false
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: .trinetra/go.mod
+        cache: false
+    - id: commit
+      shell: bash
+      run: |
+        set -euo pipefail
+        commit=$(git -C .trinetra rev-parse HEAD)
+        echo "commit=$commit" >> "$GITHUB_OUTPUT"
+        echo "TRINETRA_COMMIT=$commit" >> "$GITHUB_ENV"
+        mkdir -p "$RUNNER_TEMP/bin"
+        (cd .trinetra && go build -o "$RUNNER_TEMP/bin/trinetra-registry" ./cmd/trinetra-registry)
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"

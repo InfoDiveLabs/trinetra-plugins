@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Test stub for gh: logs its arguments to $FAKE_LOG; answers "release view <tag>" from $FAKE_STATE/<tag>.json.
+printf '%s\n' "$*" >>"$FAKE_LOG"
+if [ -n "${FAKE_GH_FAIL:-}" ]; then
+	case "$*" in *"$FAKE_GH_FAIL"*) exit 1 ;; esac
+fi
+prev=""
+for a in "$@"; do
+	if [ "$prev" = --notes-file ]; then
+		cat "$a" >>"$FAKE_LOG.notes"
+	fi
+	prev=$a
+done
+if [ "${1:-}" = release ] && [ "${2:-}" = view ]; then
+	cat "$FAKE_STATE/$3.json" 2>/dev/null || {
+		echo "release not found" >&2
+		exit 1
+	}
+fi
+if [ "${1:-}" = release ] && [ "${2:-}" = download ]; then
+	tag=$3
+	shift 3
+	pats=() dir=.
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		-p) pats+=("$2") ;;
+		-D) dir=$2 ;;
+		esac
+		shift
+	done
+	made=0
+	for pat in "${pats[@]}"; do
+		case "$pat" in
+		*'*'*) names=("${pat/\*/amd64}" "${pat/\*/arm64}" "${pat/\*/arm}") ;;
+		*) names=("$pat") ;;
+		esac
+		for n in "${names[@]}"; do
+			if [ -f "${FAKE_ASSETS:-/nonexistent}/$tag/$n" ]; then
+				cp "$FAKE_ASSETS/$tag/$n" "$dir/$n"
+			elif [ "$n" = index.json ]; then
+				[ -n "${FAKE_INDEX:-}" ] && [ -f "$FAKE_INDEX" ] || {
+					echo "release not found" >&2
+					exit 1
+				}
+				cp "$FAKE_INDEX" "$dir/$n"
+			elif [ -n "${FAKE_DL_FAIL:-}" ] && [[ $n == *"$FAKE_DL_FAIL"* ]]; then
+				exit 1
+			else
+				case "$n" in
+				*-build.tgz)
+					b=$(mktemp -d)
+					mkdir -p "$b/bin"
+					pid=${n%%-[0-9]*}
+					ver=${n#"$pid"-}
+					ver=${ver%-build.tgz}
+					printf '{"id":"%s","version":"%s"}\n' "$pid" "$ver" >"$b/plugin.json"
+					echo sig >"$b/plugin.json.ci.sig"
+					echo bin >"$b/bin/x"
+					files=(plugin.json plugin.json.ci.sig bin)
+					if [ "$pid" = uptime ]; then
+						mkdir -p "$b/contracts"
+						echo '{}' >"$b/contracts/checks@1.json"
+						files+=(contracts)
+					fi
+					tar -C "$b" -czf "$dir/$n" "${files[@]}"
+					rm -rf "$b"
+					;;
+				*-linux-*.tgz)
+					b=$(mktemp -d)
+					pid=${n%%-[0-9]*}
+					ver=${n#"$pid"-}
+					ver=${ver%%-linux-*}
+					printf '{"id":"%s","version":"%s"}\n' "$pid" "$ver" >"$b/plugin.json"
+					files=(plugin.json)
+					if [ "$pid" = uptime ]; then
+						mkdir -p "$b/contracts"
+						echo '{}' >"$b/contracts/checks@1.json"
+						files+=(contracts)
+					fi
+					tar -C "$b" -czf "$dir/$n" "${files[@]}"
+					rm -rf "$b"
+					;;
+				*) echo "fake $n" >"$dir/$n" ;;
+				esac
+			fi
+			made=1
+		done
+	done
+	[ "$made" = 1 ] || exit 1
+fi
+exit 0

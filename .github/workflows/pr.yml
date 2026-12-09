@@ -3,8 +3,6 @@ on:
   pull_request:
 permissions:
   contents: read
-env:
-  TRINETRA_REF: v0.7.0-beta.3 # pin to a Trinetra release tag that ships the plugin system
 jobs:
   scaffold:
     runs-on: ubuntu-latest
@@ -12,20 +10,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-trinetra
         with:
-          repository: InfoDiveLabs/trinetra
-          ref: ${{ env.TRINETRA_REF }}
-          path: .trinetra
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: .trinetra/go.mod }
-      - name: Build registry tool
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bin"
-          (cd .trinetra && go build -o "$RUNNER_TEMP/bin/trinetra-registry" ./cmd/trinetra-registry)
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          token: ${{ github.token }}
+          ref-override: ${{ vars.TRINETRA_REF_OVERRIDE }}
       - name: Template passes check and vets against the SDK
         run: |
           set -euo pipefail
@@ -36,6 +24,8 @@ jobs:
           (cd .trinetra && go vet ./plugins/_template/ && go test -count=1 ./plugins/_template/)
       - name: Scripts parse
         run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Script tests
+        run: bash scripts/test/run.sh
       - name: Workflows only use subcommands the pinned tool has
         run: |
           set -euo pipefail
@@ -45,7 +35,12 @@ jobs:
           if [ -n "$bad" ]; then echo "workflows call unknown registry-tool commands: $bad"; exit 1; fi
           echo "subcommands in use: $(echo $used)"
       - name: Capabilities catalog builds
-        run: trinetra-registry catalog -dir capabilities -plugins plugins -serial 1 -index-serial 1 -lifetime 720h -out "$RUNNER_TEMP/capabilities.json"
+        run: |
+          set -euo pipefail
+          root=$PWD td=$PWD/.trinetra
+          source scripts/lib.sh
+          stage_sources
+          trinetra-registry catalog -dir capabilities -plugins .trinetra/plugins -serial 1 -index-serial 1 -lifetime 720h -out "$RUNNER_TEMP/capabilities.json"
       - name: revoked.json is a JSON array
         run: python3 -c 'import json,sys; v=json.load(open("revoked.json")); sys.exit(0 if isinstance(v, list) else 1)'
   plugins:
@@ -60,20 +55,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-trinetra
         with:
-          repository: InfoDiveLabs/trinetra
-          ref: ${{ env.TRINETRA_REF }}
-          path: .trinetra
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: .trinetra/go.mod }
-      - name: Build registry tool
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bin"
-          (cd .trinetra && go build -o "$RUNNER_TEMP/bin/trinetra-registry" ./cmd/trinetra-registry)
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          token: ${{ github.token }}
+          ref-override: ${{ vars.TRINETRA_REF_OVERRIDE }}
       - name: Check, test, build and hash changed plugins
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -81,10 +66,11 @@ jobs:
           ARCHES: ${{ matrix.goarch }}
         run: |
           set -euo pipefail
-          ids=$(git diff --name-only "$BASE_SHA"...HEAD -- plugins | cut -d/ -f2 | sort -u | grep -v '^_' | grep -v '\.md$' || true)
-          if ! git diff --quiet "$BASE_SHA"...HEAD -- capabilities scripts; then
-            ids=$(ls plugins | grep -v '^_' | grep -v '\.md$')
+          if ! git diff --quiet "$BASE_SHA"...HEAD -- capabilities scripts .github; then
+            scripts/build-all.sh "$RUNNER_TEMP/build"
+            exit 0
           fi
+          ids=$(git diff --name-only "$BASE_SHA"...HEAD -- plugins | cut -d/ -f2 | sort -u | grep -v '^_' | grep -v '\.md$' || true)
           if [ -z "$ids" ]; then
             echo "no plugin changes"
             exit 0
