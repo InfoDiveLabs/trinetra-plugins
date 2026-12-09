@@ -19,7 +19,11 @@ cleanup() {
 	local id
 	if [ -f "$td/.staged-community" ]; then
 		while IFS= read -r id; do
-			[ -n "$id" ] && rm -rf "${td:?}/plugins/$id"
+			if [[ $id =~ ^[a-z][a-z0-9-]*$ ]]; then
+				rm -rf "${td:?}/plugins/$id"
+			elif [ -n "$id" ]; then
+				echo "::warning::ignoring an invalid staged plugin id" >&2
+			fi
 		done <"$td/.staged-community"
 		rm -f "$td/.staged-community"
 	fi
@@ -197,7 +201,7 @@ prev=""
 if err=$(gh release view index 2>&1 >/dev/null); then
 	mkdir -p "$work/prev"
 	if ! gh release download index -p index.json -D "$work/prev" || [ ! -s "$work/prev/index.json" ]; then
-		echo "::error::cannot download the current index; leaving it in place. Re-upload the previous index pair, or run with FORCE_INDEX after checking the release"
+		echo "::error::cannot download the current index; leaving it in place. re-upload the previous index.json and index.json.sig to release index, or delete release index so the next run bootstraps"
 		exit 1
 	fi
 	prev=$work/prev/index.json
@@ -234,10 +238,6 @@ if [ ! -s "$keyfile" ]; then
 	echo "::error::no signing key available"
 	exit 1
 fi
-if [ -z "$prev" ] && ! gh release create index --title index --notes "Signed plugin index"; then
-	echo "::error::cannot create the index release; it may already exist, so the index was not replaced"
-	exit 1
-fi
 serial=$(date +%s)
 args=(-base-url "https://github.com/$repo/releases/download/{id}-v{version}/" -serial "$serial" -lifetime 21d)
 [ "$have_new" = 0 ] || args+=(-packages "$new")
@@ -247,7 +247,13 @@ reg sign -key "$keyfile" -kind index -in "$work/index.json" -out "$work/index.js
 stage_sources
 reg catalog -dir "$root/capabilities" -plugins "$td/plugins" -serial "$serial" -index-serial "$serial" -lifetime 720h -out "$work/capabilities.json"
 reg sign -key "$keyfile" -kind capabilities -in "$work/capabilities.json" -out "$work/capabilities.json.sig"
-gh release upload index "$work/capabilities.json.sig" "$work/capabilities.json" --clobber
-gh release upload index "$work/index.json.sig" "$work/index.json" --clobber
+if [ -z "$prev" ] && ! gh release create index --title index --notes "Signed plugin index"; then
+	echo "::error::cannot create the index release; it may already exist, so the index was not replaced"
+	exit 1
+fi
+gh release upload index "$work/capabilities.json.sig" --clobber
+gh release upload index "$work/capabilities.json" --clobber
+gh release upload index "$work/index.json.sig" --clobber
+gh release upload index "$work/index.json" --clobber
 
 exit "$failed"

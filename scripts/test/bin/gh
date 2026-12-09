@@ -65,7 +65,7 @@ if [ "${1:-}" = release ] && [ "${2:-}" = download ]; then
 					ver=${n#"$pid"-}
 					ver=${ver%%-linux-*}
 					printf '{"id":"%s","version":"%s"}\n' "$pid" "$ver" >"$b/plugin.json"
-					tar -C "$b" -czf "$dir/$n" .
+					tar -C "$b" -czf "$dir/$n" plugin.json
 					rm -rf "$b"
 					;;
 				*) echo "fake $n" >"$dir/$n" ;;

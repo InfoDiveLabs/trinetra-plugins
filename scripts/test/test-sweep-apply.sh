@@ -244,7 +244,7 @@ mismatch() { # kind plan
 	echo sig >"$tmp/mm/plugin.json.ci.sig"
 	case "$1" in
 	publish) tar -C "$tmp/mm" -czf "$FAKE_ASSETS/a-v1.0.0/a-1.0.0-build.tgz" . ;;
-	index) for arch in amd64 arm64 arm; do tar -C "$tmp/mm" -czf "$FAKE_ASSETS/a-v1.0.0/a-1.0.0-linux-$arch.tgz" .; done ;;
+	index) for arch in amd64 arm64 arm; do tar -C "$tmp/mm" -czf "$FAKE_ASSETS/a-v1.0.0/a-1.0.0-linux-$arch.tgz" plugin.json plugin.json.ci.sig; done ;;
 	esac
 	run "$2"
 }
@@ -266,21 +266,38 @@ assert_eq badrepo-upload 0 "$(count '^release upload index')"
 setup
 index_json "$(ts 100)"
 run "$(drafts a)"
-assert_eq sigfirst 1 "$(awk '/^release upload index/ { if ($0 ~ /index.json.sig .*index.json --clobber/) ok=1 } END { print ok+0 }' "$FAKE_LOG")"
+sigl=$(grep -n '^release upload index .*/index.json.sig ' "$FAKE_LOG" | cut -d: -f1)
+jsl=$(grep -n '^release upload index .*/index.json --clobber' "$FAKE_LOG" | cut -d: -f1)
+assert_eq sigfirst 1 "$([ -n "$sigl" ] && [ "$sigl" -lt "$jsl" ] && echo 1 || echo 0)"
 
-if command -v trinetra-registry >/dev/null 2>&1 && trinetra-registry 2>&1 | grep -q catalog; then
+setup
+index_json "$(ts 100)"
+mkdir -p "$TRINETRA_DIR/keepme"
+printf '../keepme\n' >"$TRINETRA_DIR/.staged-community"
+run "$(drafts a)"
+assert_eq stagedid-rc 0 "$rc"
+assert_eq stagedid-kept 1 "$([ -d "$TRINETRA_DIR/keepme" ] && echo 1 || echo 0)"
+rm -rf "$TRINETRA_DIR/keepme" "$TRINETRA_DIR/.staged-community"
+
+if [ -z "${REAL_TRINETRA_REGISTRY:-}" ]; then
+	echo "SKIP: real catalog (set REAL_TRINETRA_REGISTRY)"
+else
 	real=${REAL_TRINETRA_DIR:-$here/../../.trinetra}
-	if [ -d "$real/plugins" ]; then
-		real=$(cd "$real" && pwd)
-		setup
-		td=$real
-		root=$(cd "$here/../.." && pwd)
-		source "$root/scripts/lib.sh"
-		stage_sources
-		rc=0
-		(cd "$root" && env -u GH_TOKEN trinetra-registry catalog -dir capabilities -plugins "$real/plugins" -serial 1 -index-serial 1 -lifetime 720h -out "$tmp/cat.json" >/dev/null 2>&1) || rc=$?
-		while IFS= read -r id; do [ -n "$id" ] && rm -rf "${real:?}/plugins/$id"; done <"$real/.staged-community"
-		rm -f "$real/.staged-community"
-		assert_eq real-catalog 0 "$rc"
-	fi
+	[ -x "$REAL_TRINETRA_REGISTRY" ] && [ -d "$real/plugins" ] || {
+		echo "real catalog: REAL_TRINETRA_REGISTRY is not executable or REAL_TRINETRA_DIR has no plugins" >&2
+		exit 1
+	}
+	real=$(cd "$real" && pwd)
+	td=$real
+	root=$(cd "$here/../.." && pwd)
+	source "$root/scripts/lib.sh"
+	stage_sources
+	rc=0
+	catout=$(cd "$root" && env -u GH_TOKEN "$REAL_TRINETRA_REGISTRY" catalog -dir capabilities -plugins "$real/plugins" -serial 1 -index-serial 1 -lifetime 720h -out "$tmp/cat.json" 2>&1) || rc=$?
+	while IFS= read -r id; do [[ $id =~ ^[a-z][a-z0-9-]*$ ]] && rm -rf "${real:?}/plugins/$id"; done <"$real/.staged-community"
+	rm -f "$real/.staged-community"
+	[ "$rc" = 0 ] || echo "$catout" >&2
+	assert_eq real-catalog 0 "$rc"
+	assert_eq real-catalog-out 1 "$([ -s "$tmp/cat.json" ] && echo 1 || echo 0)"
+	echo "ran: real catalog ok ($REAL_TRINETRA_REGISTRY)"
 fi

@@ -19,7 +19,11 @@ stage_sources() {
 	mkdir -p "$td/plugins"
 	touch "$td/.staged-community"
 	while IFS= read -r id; do
-		[ -n "$id" ] && rm -rf "${td:?}/plugins/$id"
+		if [[ $id =~ ^[a-z][a-z0-9-]*$ ]]; then
+			rm -rf "${td:?}/plugins/$id"
+		elif [ -n "$id" ]; then
+			echo "ignoring an invalid staged plugin id" >&2
+		fi
 	done <"$td/.staged-community"
 	: >"$td/.staged-community"
 	for id in $(community_ids); do
