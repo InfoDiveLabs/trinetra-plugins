@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 env:
-  TRINETRA_REF: v0.7.0-beta.2 # pin to a Trinetra release tag that ships the plugin system
+  TRINETRA_REF: 5396d73bab7509a3238b04bf6b66e878a014da67 # pin to a Trinetra release tag or commit that ships the plugin system
 jobs:
   scaffold:
     runs-on: ubuntu-latest
