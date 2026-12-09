@@ -6,6 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rc=$?; rm -rf "$tmp"; exit $rc' EXIT
 plan=$here/../draft-plan.sh
+source "$here/../lib.sh"
 fx=$here/fixtures
 h1=$(printf 'a%.0s' {1..64})
 
@@ -25,7 +26,8 @@ want() {
 
 run() {
 	local dir=$1 name=$2 f=$tmp/rel-$2.json build
-	build=$(shasum -a 256 "$dir"/net.json 2>/dev/null | cut -d' ' -f1 || true)
+	build=x
+	[ ! -f "$dir/net.json" ] || build=$(sha256_file "$dir/net.json")
 	sed "s/@BUILD@/$build/" "$fx/releases-$name.json" >"$f"
 	bash "$plan" "$dir" "$f"
 }
@@ -60,6 +62,17 @@ d4=$(want mig a@1.1.0 b@1.1.0 c@1.1.0)
 out=$(bash "$plan" "$d4" "$fx/releases-migration.json")
 assert_eq mig-legacy 11 "$(grep -c '^legacy ' <<<"$out")"
 assert_eq mig-create 3 "$(grep -c '^create ' <<<"$out")"
+
+assert_eq bad-build 'replace core-v1.0.0 core 1.0.0
+replace net-v1.0.0 net 1.0.0' "$(run "$(want bb net@1.0.0 core@1.0.0)" bad-build)"
+assert_eq bad-source 'conflict net-v1.0.0 net 1.0.0' "$(run "$d" bad-source)"
+assert_eq bad-last 'conflict net-v1.0.0 net 1.0.0' "$(run "$d" bad-last)"
+for n in no-assets null-assets; do
+	rc=0
+	err=$(bash "$plan" "$d" "$fx/releases-$n.json" 2>&1 >/dev/null) || rc=$?
+	assert_eq "$n-rc" 1 "$rc"
+	assert_eq "$n-msg" 'draft-plan: cannot read releases (missing or non-array assets?)' "$(tail -n 1 <<<"$err")"
+done
 
 before=$(find "$tmp" -type f | sort | xargs shasum | shasum)
 bash "$plan" "$d" "$fx/releases-keep.json" >/dev/null

@@ -34,9 +34,13 @@ rows=$(jq -rs '
 	[.[][]]
 	| .[]
 	| select(.tag_name | test("^[A-Za-z0-9._-]+$"))
-	| [.tag_name, (.draft | tostring), ([.assets[]?.name] | index("plugin.json.maint.sig") != null | tostring), trailer("trinetra-build"), trailer("trinetra-source")]
+	| if (.assets | type) != "array" then error("release " + .tag_name + " has no assets array") else . end
+	| [.tag_name, (.draft | tostring), ([.assets[].name] | index("plugin.json.maint.sig") != null | tostring), trailer("trinetra-build"), trailer("trinetra-source")]
 	| join("\t")
-' "$releases")
+' "$releases") || {
+	echo "draft-plan: cannot read releases (missing or non-array assets?)" >&2
+	exit 1
+}
 
 seen=" "
 lines=()
