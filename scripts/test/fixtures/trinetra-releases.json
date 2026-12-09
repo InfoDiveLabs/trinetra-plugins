@@ -1,0 +1,98 @@
+[
+  {
+    "tag_name": "v0.7.0-beta.3",
+    "draft": false,
+    "assets": [
+      {
+        "name": "manifest.json"
+      },
+      {
+        "name": "manifest.ci.sig"
+      },
+      {
+        "name": "manifest.maint.sig"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.7.0-beta.10",
+    "draft": false,
+    "assets": [
+      {
+        "name": "manifest.json"
+      },
+      {
+        "name": "manifest.ci.sig"
+      },
+      {
+        "name": "manifest.maint.sig"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.6.0",
+    "draft": false,
+    "assets": [
+      {
+        "name": "manifest.json"
+      },
+      {
+        "name": "manifest.ci.sig"
+      },
+      {
+        "name": "manifest.maint.sig"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.8.0",
+    "draft": true,
+    "assets": [
+      {
+        "name": "manifest.json"
+      },
+      {
+        "name": "manifest.ci.sig"
+      },
+      {
+        "name": "manifest.maint.sig"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.9.0",
+    "draft": false,
+    "assets": [
+      {
+        "name": "manifest.json"
+      },
+      {
+        "name": "manifest.ci.sig"
+      }
+    ]
+  },
+  {
+    "tag_name": "channels",
+    "draft": false,
+    "assets": [
+      {
+        "name": "channels.json"
+      }
+    ]
+  },
+  {
+    "tag_name": "v1.0.0;id",
+    "draft": false,
+    "assets": [
+      {
+        "name": "manifest.json"
+      },
+      {
+        "name": "manifest.ci.sig"
+      },
+      {
+        "name": "manifest.maint.sig"
+      }
+    ]
+  }
+]
