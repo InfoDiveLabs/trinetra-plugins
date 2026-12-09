@@ -43,12 +43,14 @@ state() { printf '%s\n' "$2" >"$FAKE_STATE/$1.json"; }
 setup net
 run $'create net-v1.0.0 net 1.0.0\n'
 assert_eq create-rc 0 "$rc"
-assert_eq create-order 'registry|release create|release upload' "$(grep -o '^registry\|^release create\|^release upload' "$FAKE_LOG" | paste -sd'|' -)"
-grep -q -- '^release create net-v1.0.0 --draft --title net-v1.0.0 --notes-file ' "$FAKE_LOG"
-grep -q -- 'registry sign -key .* -kind manifest -in .*/net/plugin.json -out .*/net/plugin.json.ci.sig' "$FAKE_LOG"
-grep -q -- '^release upload net-v1.0.0 .*net-1.0.0-build.tgz .*build-info.json$' "$FAKE_LOG"
+assert_eq create-order 'registry|release create|release upload|release edit' "$(grep -o '^registry\|^release create\|^release upload\|^release edit' "$FAKE_LOG" | paste -sd'|' -)"
+assert_eq create-cmd 1 "$(grep -c -- '^release create net-v1.0.0 --draft --title net-v1.0.0 --notes-file ' "$FAKE_LOG")"
+assert_eq sign-cmd 1 "$(grep -c -- 'registry sign -key .* -kind manifest -in .*/net/plugin.json -out .*/net/plugin.json.ci.sig' "$FAKE_LOG")"
+assert_eq upload-cmd 1 "$(grep -c -- '^release upload net-v1.0.0 .*net-1.0.0-build.tgz .*build-info.json$' "$FAKE_LOG")"
 want_sha=$(shasum -a 256 "$tmp/want/net.json" | cut -d' ' -f1)
-assert_eq notes "Plugin net 1.0.0, CI-signed. Awaiting maintainer co-sign: trinetra-release cosign net-v1.0.0
+stub_note="Plugin net 1.0.0, CI-signed. Awaiting maintainer co-sign: trinetra-release cosign net-v1.0.0"
+assert_eq notes "$stub_note
+$stub_note
 
 trinetra-build: $want_sha
 trinetra-source: $S1" "$(cat "$FAKE_LOG.notes")"
@@ -60,7 +62,7 @@ assert_eq replace-rc 0 "$rc"
 assert_eq replace-create 0 "$(count 'release create')"
 assert_eq replace-delete 0 "$(count 'release delete')"
 assert_eq replace-order 'release view|release upload|release edit' "$(grep -o '^release [a-z]*' "$FAKE_LOG" | paste -sd'|' -)"
-grep -q -- '^release upload net-v1.0.0 .* --clobber$' "$FAKE_LOG"
+assert_eq clobber 1 "$(grep -c -- '^release upload net-v1.0.0 .* --clobber$' "$FAKE_LOG")"
 
 setup net
 state net-v1.0.0 '{"isDraft":true,"assets":[{"name":"plugin.json.maint.sig"}]}'
@@ -138,6 +140,39 @@ FAKE_FAIL=net
 run $'create net-v1.0.0 net 1.0.0\ncreate core-v1.0.0 core 1.0.0\n'
 assert_eq signfail-rc 1 "$rc"
 assert_eq signfail-created 'release create core-v1.0.0 --draft --title core-v1.0.0 --notes-file' "$(grep -o '^release create.*--notes-file' "$FAKE_LOG")"
+
+FAKE_GH_FAIL="release upload"
+export FAKE_GH_FAIL
+setup net
+run $'create net-v1.0.0 net 1.0.0\n'
+unset FAKE_GH_FAIL
+assert_eq upload-fail-rc 1 "$rc"
+assert_eq upload-fail-edit 0 "$(count 'release edit')"
+assert_eq upload-fail-create 1 "$(count 'release create')"
+
+for assets in '[{"name":"plugin.json.maint.sig"},1]' '[1]' '[{"label":"x"}]'; do
+	setup net
+	state net-v1.0.0 "{\"isDraft\":true,\"assets\":$assets}"
+	run $'replace net-v1.0.0 net 1.0.0\nprune net-v1.0.0 net 1.0.0\n'
+	assert_eq "badassets-rc $assets" 1 "$rc"
+	assert_eq "badassets-writes $assets" 0 "$(grep -c '^release \(upload\|edit\|delete\|create\)' "$FAKE_LOG" || true)"
+done
+
+setup net
+printf '{"id":"other","version":"1.0.0"}\n' >"$tmp/build/net/plugin.json"
+run $'create net-v1.0.0 net 1.0.0\n'
+assert_eq id-mismatch-log '' "$(log)"
+setup net
+ln "$tmp/build/net/bin/x" "$tmp/build/net/hard"
+run $'create net-v1.0.0 net 1.0.0\n'
+assert_eq hardlink-rc 1 "$rc"
+assert_eq hardlink-log '' "$(log)"
+
+setup net
+state net-v1.0.0 '{"isDraft":true,"assets":[]}'
+FAKE_FAIL=net
+run $'replace net-v1.0.0 net 1.0.0\n'
+assert_eq sign-before-recheck 0 "$(count 'release view')"
 
 assert_eq key-leak '' "$(grep -rl -- "$key" "$TMPDIR" "$tmp" 2>/dev/null || true)"
 assert_eq tmp-clean '' "$(ls -A "$TMPDIR")"

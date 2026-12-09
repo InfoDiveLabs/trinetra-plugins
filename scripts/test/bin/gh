@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Test stub for gh: logs its arguments to $FAKE_LOG; answers "release view <tag>" from $FAKE_STATE/<tag>.json.
 printf '%s\n' "$*" >>"$FAKE_LOG"
+if [ -n "${FAKE_GH_FAIL:-}" ]; then
+	case "$*" in *"$FAKE_GH_FAIL"*) exit 1 ;; esac
+fi
 prev=""
 for a in "$@"; do
 	if [ "$prev" = --notes-file ]; then
