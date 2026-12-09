@@ -5,10 +5,11 @@
 # manifest.json, manifest.ci.sig and manifest.maint.sig.
 set -euo pipefail
 
-pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z]+\.[0-9]+)?$'
+pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
+looks='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]*)?$'
 
 if [ -n "${TRINETRA_REF_OVERRIDE:-}" ]; then
-	if ! printf '%s\n' "$TRINETRA_REF_OVERRIDE" | grep -Eq "$pattern"; then
+	if ! [[ $TRINETRA_REF_OVERRIDE =~ $pattern ]]; then
 		echo "TRINETRA_REF_OVERRIDE is not a valid Trinetra tag" >&2
 		exit 1
 	fi
@@ -17,15 +18,31 @@ if [ -n "${TRINETRA_REF_OVERRIDE:-}" ]; then
 	exit 0
 fi
 
-best=$(jq -r '
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+jq -j '
 	.[]
 	| select(.draft == false)
 	| select([.assets[].name] as $a
 		| ["manifest.json", "manifest.ci.sig", "manifest.maint.sig"] | all(. as $n | $a | index($n)))
-	| .tag_name' | grep -E "$pattern" | sed 's/-/~/' | sort -V | tail -n1 | sed 's/~/-/' || true)
+	| select(.tag_name | type == "string" and (contains("\u0000") | not))
+	| .tag_name + "\u0000"' >"$tmp" || {
+	echo "could not parse the release list" >&2
+	exit 1
+}
 
-if [ -z "$best" ]; then
+good=()
+while IFS= read -r -d '' tag; do
+	if [[ $tag =~ $pattern ]]; then
+		good+=("$tag")
+	elif [[ $tag =~ $looks ]]; then
+		echo "::error::release $tag is signed but its tag is not in the form vX.Y.Z or vX.Y.Z-word.N; set TRINETRA_REF_OVERRIDE or fix the tag" >&2
+		exit 1
+	fi
+done <"$tmp"
+
+if [ "${#good[@]}" -eq 0 ]; then
 	echo "no published, co-signed Trinetra release found" >&2
 	exit 1
 fi
-printf '%s\n' "$best"
+printf '%s\n' "${good[@]}" | sed 's/-/~/' | LC_ALL=C sort -V | tail -n1 | sed 's/~/-/'
