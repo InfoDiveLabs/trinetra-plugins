@@ -117,7 +117,7 @@ Emergency pin: if a new Trinetra release breaks the registry scripts, set the re
 
 ## Capabilities catalog
 
-`capabilities/<name>@<major>/<minor>.json` holds each capability contract and `capabilities/<name>@<major>/meta.json` names its `default_provider`. `release.yml` builds `capabilities.json` from them with the same serial as the index, sign it with the pointer key and publish `capabilities.json` and `capabilities.json.sig` on the `index` release beside `index.json`.
+`capabilities/<name>@<major>/<minor>.json` holds each capability contract and `capabilities/<name>@<major>/meta.json` names its `default_provider`. `release.yml` builds `capabilities.json` from them with the same serial as the index, signs it with the pointer key and publishes `capabilities.json` and `capabilities.json.sig` on the `index` release beside `index.json`.
 
 - A new catalog entry or a new minor needs maintainer review: it defines an interface other plugins will depend on.
 - Minors are append-only. Never edit a published `<minor>.json`; add the next minor instead.
@@ -141,7 +141,7 @@ The index expires 21 days after it is signed. `release.yml` runs daily and re-si
 
 GitHub disables scheduled workflows on a public repository after 60 days without repository activity. The registry sees commits less often now, so check the Actions tab now and then. If the schedule was disabled, re-enable it and run the workflow by hand.
 
-The first run on a new registry has no `index` release and bootstraps one.
+The first run that publishes something on a new registry finds no `index` release and bootstraps one.
 
 ## Key rotation and compromise
 
@@ -156,8 +156,8 @@ If a key may be compromised:
 
 Messages appear as annotations on the run and in the `apply` job log.
 
-- **`<id> <version> is published with different source; bump the version in Trinetra (scripts/bump-plugins.sh <id>)`** (a plugin "changed without a version bump"). The plugin's shipped files or the Go version changed, but the version did not. A published version is immutable, so it is never rebuilt. In Trinetra, run `scripts/bump-plugins.sh <id>`, merge and release. Trinetra CI should have caught this earlier. The rest of the run still happens.
-- **`<tag>: not published: <reason>. If the draft was rebuilt after signing: trinetra-release cosign <tag> --force-resign`** (signature does not verify after a rebuild). The draft was replaced after you signed it, so the uploaded `plugin.json.maint.sig` no longer matches. The sweep skips that draft and publishes the rest. Run the command shown and confirm again. The reason is one of "the packages do not verify", "uploading the packages failed" or "publishing the draft failed"; for the last two, just run `release.yml` again.
+- **`<id> <version> is published with different source; bump the version in Trinetra (scripts/bump-plugins.sh <id>)` or `... bump the version in plugins/<id>/plugin.json`** (a plugin "changed without a version bump"). The plugin's shipped files or the Go version changed, but the version did not. A published version is immutable, so it is never rebuilt. For a first-party plugin, run `scripts/bump-plugins.sh <id>` in Trinetra, merge and release; for a community plugin the message says `bump the version in plugins/<id>/plugin.json`, so raise the version there. CI should have caught this earlier. The rest of the run still happens.
+- **`<tag>: not published: <reason>. If the draft was rebuilt after signing: trinetra-release cosign <tag> --force-resign`** (signature does not verify after a rebuild). The draft was replaced after you signed it, so the uploaded `plugin.json.maint.sig` no longer matches. The sweep skips that draft and publishes the rest. Run the command shown and confirm again. The reason is one of "download failed", "the build or the maintainer signature is missing", "the build archive is not a plain set of files", "the manifest id or version does not match the tag", "packaging <arch> failed", "the packages do not verify", "uploading the packages failed" or "publishing the draft failed". For "uploading the packages failed" and "publishing the draft failed", just run `release.yml` again.
 - **`<tag>: published but its packages do not verify; delete this release`** (or `published but a package manifest does not match the tag`). A published plugin release is not valid, for example one made by hand. It is reported on every run and never indexed. Delete the release with `gh release delete <tag>`. The next run builds a fresh draft if the version is still wanted.
 - **`<tag>: published but not staged for the index; the next run will index it`.** The run published the release but could not hand its packages to the index step. Run `release.yml` again.
 - **`cannot download the current index; leaving it in place. re-upload the previous index.json and index.json.sig to release index, or delete release index so the next run bootstraps`.** The sweep refuses to replace an index it cannot read. Follow the message.

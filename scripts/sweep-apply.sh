@@ -50,7 +50,7 @@ fail() {
 reg() { env -u GH_TOKEN trinetra-registry "$@"; }
 
 line_re='^(publish|index) ([A-Za-z0-9._-]+) ([a-z][a-z0-9-]*) ([A-Za-z0-9._-]+)$'
-name_re='^(\./?|(\./)?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?)$'
+name_re='^(\./?|(\./)?[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*/?)$'
 
 # check_listing <tgz>: only regular files and directories, no absolute or .. paths.
 check_listing() {

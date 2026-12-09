@@ -9,7 +9,7 @@ Plugins are signed with the same keys as Trinetra releases, so there is no separ
 - `plugin.json` is the plugin's code identity: it pins the sha256 of every per-platform binary. It carries two signatures, and hosts require both:
   - `plugin.json.ci.sig`, made by CI with the release CI key (`TRINETRA_CI_SIGNING_KEY`);
   - `plugin.json.maint.sig`, made by a maintainer on their own machine with the release maintainer key (`trinetra-release cosign <id>-v<version>`).
-- `index.json` (the catalog: versions, package URLs pinned by sha256 and size, revocations) is signed by CI with the release pointer key (`TRINETRA_POINTER_SIGNING_KEY`), like the release channel pointer. That lets the weekly re-sign run unattended. The pointer key alone cannot add code: every listed package still needs the maintainer signature.
+- `index.json` (the catalog: versions, package URLs pinned by sha256 and size, revocations) is signed by CI with the release pointer key (`TRINETRA_POINTER_SIGNING_KEY`), like the release channel pointer. That lets the re-sign run unattended. The pointer key alone cannot add code: every listed package still needs the maintainer signature.
 - Each signature has its own domain prefix, so a plugin signature can never stand in for a release or channel signature, or the reverse.
 - The public keys are the release keys compiled into every Trinetra build (`internal/update/keys.go`).
 - The index carries a serial and an expiry. Hosts refuse a lower serial, refuse an index valid for more than 30 days, and treat an expired index as stale: installed plugins keep running, new registry installs are refused until a fresh index is fetched.
@@ -44,14 +44,14 @@ Or use **Integrations** in the web UI. See the [plugin handbook](https://github.
 2. Open a pull request. CI runs `go vet`, `go test` and `go build` for linux on amd64, arm64 and arm, validates the manifest and its `host_api` range, and checks that the binaries hash. PR builds have no secrets.
 3. A maintainer reviews the code and the requested permissions.
 4. On merge to `main`, `release.yml` builds every new plugin version, writes the binary hashes into the manifest, signs it with the CI key and uploads the build to a draft release `<id>-v<version>`.
-5. A maintainer runs `trinetra-release cosign <id>-v<version> --key FILE` (or `trinetra-release cosign --key FILE` to pick from the pending drafts). It shows the id, version, publisher, permissions and binary hashes, asks for `<id>@<version>` to be retyped, signs with the maintainer key and starts `release.yml`.
+5. A maintainer runs `trinetra-release cosign <id>-v<version> --key FILE` (or `trinetra-release cosign --key FILE` to pick from the pending drafts). It shows the id, version, publisher, permissions and binary hashes, asks `Co-sign <id>@<version>? [y/N]`, signs with the maintainer key and starts `release.yml`.
 6. That `release.yml` run packages each platform, refuses anything whose two signatures do not verify against the release keys, publishes the release and signs a new index with the pointer key.
 
 Nothing reaches the verified catalog without a maintainer signature.
 
 ## Re-signing
 
-The index expires after 21 days. `release.yml` runs daily and re-issues the same content with a new serial and expiry, so hosts never see an expired catalog while the registry is healthy. If it stops running, hosts show a stale catalog warning after the expiry.
+The index expires after 21 days. `release.yml` re-signs the index on every push or dispatch, and the daily run does so when the index is more than 6 days old, issuing the same content with a new serial and expiry, so hosts never see an expired catalog while the registry is healthy. If it stops running, hosts show a stale catalog warning after the expiry.
 
 ## Key rotation
 
@@ -61,7 +61,7 @@ If a key is compromised, rotate it with the release keys and revoke affected plu
 
 ## Maintainers
 
-[MAINTAINING.md](MAINTAINING.md) covers review, co-signing, revocation, the weekly re-sign and key rotation.
+[MAINTAINING.md](MAINTAINING.md) covers review, co-signing, revocation, the re-sign and key rotation.
 
 ## License
 

@@ -301,3 +301,11 @@ else
 	assert_eq real-catalog-out 1 "$([ -s "$tmp/cat.json" ] && echo 1 || echo 0)"
 	echo "ran: real catalog ok ($REAL_TRINETRA_REGISTRY)"
 fi
+
+setup
+index_json "$(ts 100)"
+run $'publish uptime-v1.0.0 uptime 1.0.0\nindex uptime-v1.0.1 uptime 1.0.1\n'
+assert_eq contracts-rc 0 "$rc"
+assert_eq contracts-undraft 1 "$(count '--draft=false')"
+assert_eq contracts-packages 3 "$(count '^registry package .*uptime-1.0.0-linux-')"
+assert_eq contracts-index-sign 1 "$(count 'registry sign .* -kind index')"

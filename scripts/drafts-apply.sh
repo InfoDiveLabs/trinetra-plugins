@@ -155,7 +155,11 @@ while IFS= read -r line || [ -n "$line" ]; do
 		fi
 		;;
 	conflict)
-		fail "$id $v is published with different source; bump the version in Trinetra (scripts/bump-plugins.sh $id)"
+		if [ "$(jq -r '.origin // ""' "$desired/$id.json" 2>/dev/null || true)" = registry ]; then
+			fail "$id $v is published with different source; bump the version in plugins/$id/plugin.json"
+		else
+			fail "$id $v is published with different source; bump the version in Trinetra (scripts/bump-plugins.sh $id)"
+		fi
 		;;
 	legacy)
 		echo "::notice::$tag was published before source tracking; nothing to do"

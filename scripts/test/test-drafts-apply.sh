@@ -176,3 +176,10 @@ assert_eq sign-before-recheck 0 "$(count 'release view')"
 
 assert_eq key-leak '' "$(grep -rl -- "$key" "$TMPDIR" "$tmp" 2>/dev/null || true)"
 assert_eq tmp-clean '' "$(ls -A "$TMPDIR")"
+
+setup net
+jq '. + {origin:"registry"}' "$tmp/want/net.json" >"$tmp/want/net.json.new"
+mv "$tmp/want/net.json.new" "$tmp/want/net.json"
+run $'conflict net-v1.0.0 net 1.0.0\n'
+assert_eq conflict-registry-rc 1 "$rc"
+case "$out" in *"::error::net 1.0.0 is published with different source; bump the version in plugins/net/plugin.json"*) ;; *) assert_eq conflict-registry-msg error "$out" ;; esac

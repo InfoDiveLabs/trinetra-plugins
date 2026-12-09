@@ -56,7 +56,13 @@ if [ "${1:-}" = release ] && [ "${2:-}" = download ]; then
 					printf '{"id":"%s","version":"%s"}\n' "$pid" "$ver" >"$b/plugin.json"
 					echo sig >"$b/plugin.json.ci.sig"
 					echo bin >"$b/bin/x"
-					tar -C "$b" -czf "$dir/$n" .
+					files=(plugin.json plugin.json.ci.sig bin)
+					if [ "$pid" = uptime ]; then
+						mkdir -p "$b/contracts"
+						echo '{}' >"$b/contracts/checks@1.json"
+						files+=(contracts)
+					fi
+					tar -C "$b" -czf "$dir/$n" "${files[@]}"
 					rm -rf "$b"
 					;;
 				*-linux-*.tgz)
@@ -65,7 +71,13 @@ if [ "${1:-}" = release ] && [ "${2:-}" = download ]; then
 					ver=${n#"$pid"-}
 					ver=${ver%%-linux-*}
 					printf '{"id":"%s","version":"%s"}\n' "$pid" "$ver" >"$b/plugin.json"
-					tar -C "$b" -czf "$dir/$n" plugin.json
+					files=(plugin.json)
+					if [ "$pid" = uptime ]; then
+						mkdir -p "$b/contracts"
+						echo '{}' >"$b/contracts/checks@1.json"
+						files+=(contracts)
+					fi
+					tar -C "$b" -czf "$dir/$n" "${files[@]}"
 					rm -rf "$b"
 					;;
 				*) echo "fake $n" >"$dir/$n" ;;
