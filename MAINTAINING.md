@@ -58,7 +58,15 @@ Maintainer machine:
 
 ## First-party plugins
 
-`uptime` and `prometheus` are developed in the Trinetra repository (`plugins/<id>`), where they are tested against the daemon. To publish a new version, copy the directory here unchanged in a pull request, with the version bumped in `plugin.json`.
+`uptime`, `slo` and `prometheus` are developed in the Trinetra repository (`plugins/<id>`), where they are tested against the daemon. To publish a new version, copy the directory here unchanged in a pull request, with the version bumped in `plugin.json`.
+
+## Capabilities catalog
+
+`capabilities/<name>@<major>/<minor>.json` holds each capability contract and `capabilities/<name>@<major>/meta.json` names its `default_provider`. `release.yml` and `resign.yml` build `capabilities.json` from them with the same serial as the index, sign it with the pointer key and publish `capabilities.json` and `capabilities.json.sig` on the `index` release beside `index.json`.
+
+- A new catalog entry or a new minor needs maintainer review: it defines an interface other plugins will depend on.
+- Minors are append-only. Never edit a published `<minor>.json`; add the next minor instead.
+- The catalog source is read when `release.yml` or `resign.yml` runs. After merging a catalog change, run `gh workflow run resign.yml` to publish it.
 
 ## Revoking a version
 
@@ -80,7 +88,7 @@ The index expires 21 days after it is signed, and `resign.yml` re-signs it every
 
 ## Updating the Trinetra version the workflows use
 
-All four workflows build `trinetra-registry` from the Trinetra repository at `TRINETRA_REF`, pinned to a commit or tag. Move it forward in one pull request that changes all four files, after checking that the new Trinetra version's `host_api` still serves the published plugins (`trinetra-registry check` runs in `pr.yml`). Pin release tags (currently `v0.7.0-beta.2`), not branches.
+All four workflows build `trinetra-registry` from the Trinetra repository at `TRINETRA_REF`, pinned to a commit or tag. Move it forward in one pull request that changes all four files, after checking that the new Trinetra version's `host_api` still serves the published plugins (`trinetra-registry check` runs in `pr.yml`). Pin release tags or commits, not branches.
 
 ## Key rotation and compromise
 
