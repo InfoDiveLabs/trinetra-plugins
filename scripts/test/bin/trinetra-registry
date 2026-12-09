@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Test stub for trinetra-registry: logs its arguments to $FAKE_LOG, creates the -out file, fails for ids in $FAKE_FAIL.
+printf 'registry %s\n' "$*" >>"$FAKE_LOG"
+out="" in="" pk="" cmd=$1
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	-out) out=$2 ;;
+	-in) in=$2 ;;
+	-packages) pk=$2 ;;
+	esac
+	shift
+done
+id=$(basename "$(dirname "$in")")
+case "$cmd" in
+package) id=$(basename "$out"); id=${id%%-*} ;;
+index) [ -z "$pk" ] || for f in "$pk"/*; do b=$(basename "$f"); case " ${FAKE_FAIL:-} " in *" ${b%%-*} "*) exit 1 ;; esac; done ;;
+esac
+case " ${FAKE_FAIL:-} " in *" $id "*) exit 1 ;; esac
+[ -z "$out" ] || echo sig >"$out"
+exit 0

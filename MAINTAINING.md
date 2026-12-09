@@ -5,12 +5,21 @@ This guide is for registry maintainers: the people who review plugin pull reques
 ## How a version reaches users
 
 ```
-PR ──> pr.yml (vet, test, build, hash; no secrets)
-  └─ review + merge to main
-        └─ publish.yml ──> draft release <id>-v<version>, plugin.json CI-signed
-              └─ maintainer: trinetra-release cosign <id>-v<version>   (offline maintainer key)
-                    └─ release.yml ──> packages, publishes, signs a new index
-                          └─ hosts fetch index.json on their next refresh
+Trinetra release (first-party plugins)      PR merged to main (community plugins)
+        |                                          |
+        +------------------+-----------------------+
+                           v
+        release.yml: one reconcile run (on push to main, daily, or on dispatch)
+          plan    resolve the Trinetra release; compare wanted versions with existing releases
+          build   vet, test and build what the plan needs (no secrets)
+          apply   CI-sign and upload drafts <id>-v<version>;
+                  publish every co-signed draft; re-sign the index
+                           |
+        maintainer: trinetra-release cosign   (offline maintainer key, one prompt per draft)
+                           |
+        release.yml runs again: all co-signed drafts go live in that one run
+                           |
+        hosts fetch index.json on their next refresh
 ```
 
 Hosts only show a plugin as **verified** when its `plugin.json` carries both the CI signature and the maintainer signature, and the index that lists it verifies against the pointer key. CI alone can never publish a verified plugin.
@@ -23,13 +32,14 @@ Repository settings, done once:
   - `TRINETRA_CI_SIGNING_KEY`: the release CI key's seed (the same value as the Trinetra repo's `release` environment).
   - `TRINETRA_POINTER_SIGNING_KEY`: the release pointer key's seed (the same value as the Trinetra repo's `channels` environment).
 - Branch protection on `main`: pull requests required, `pr` checks required.
+- Recommended, in the Trinetra repository: a tag ruleset that restricts creating, moving and deleting `v*` tags to maintainers. The registry builds first-party plugins from the latest published Trinetra release, so this closes the gap at its source.
 
 Maintainer machine:
 
 - `gh`, authenticated with write access to this repo.
-- `trinetra-release` built from a Trinetra checkout you trust, at the commit the workflows pin (`TRINETRA_REF`):
+- `trinetra-release` built from a Trinetra checkout you trust, at the latest published Trinetra release tag (the one CI uses, see "Which Trinetra version CI uses"):
   ```
-  git -C ~/src/trinetra checkout <TRINETRA_REF>
+  git -C ~/src/trinetra checkout <tag>
   go install ./cmd/trinetra-release      # run inside ~/src/trinetra
   ```
 - The passphrase-encrypted maintainer key. Pass it with `--key FILE` to `trinetra-release cosign`.
@@ -47,26 +57,71 @@ Maintainer machine:
 
 ## Publishing a version
 
-1. Merge the pull request. `publish.yml` builds every plugin, signs each new version's `plugin.json` with the CI key and uploads a **draft** release `<id>-v<version>`. Versions that already have a release are left alone.
-2. Co-sign it (`trinetra-release cosign` with no target lists every pending draft, here and in the Trinetra repo, and signs the ones you pick):
-   ```
-   trinetra-release cosign <id>-v<version> --key ~/path/to/maint.key
-   ```
-   `trinetra-release cosign` downloads the draft build and shows the id, version, publisher, permissions and every binary's sha256, verifies the CI signature, asks you to retype `<id>@<version>` and for the key's passphrase, and signs `plugin.json`. It then uploads `plugin.json.maint.sig` and starts `release.yml`; it refuses a release that is not a draft or already carries a maintainer signature. Check what is shown against the pull request you reviewed. If anything differs, stop: do not sign.
-3. `release.yml` packages each architecture, refuses to continue unless both signatures verify against the release keys, publishes the release and signs a new `index.json` with the pointer key.
-4. Check it: `gh release view index` shows a fresh `index.json`, and a host running a release build lists the version as verified with `trinetra plugin catalog`.
+One `release.yml` run does everything that is due. You start it by merging or releasing, and again by co-signing.
+
+1. Get the new version to the registry:
+   - First-party plugin: release Trinetra (the `release` environment approval and `trinetra-release cosign` on the Trinetra release). After it publishes, `trinetra-release cosign` starts `release.yml`. If that dispatch fails it prints a warning, and the daily run picks the release up.
+   - Community plugin: merge the pull request. The push to `main` starts `release.yml`.
+2. `release.yml` builds each plugin version that has no release yet, signs its `plugin.json` with the CI key and uploads a **draft** release `<id>-v<version>`. See "Draft states" for what it does with existing releases.
+3. Run `trinetra-release cosign`. With no target it lists every pending draft, here and in the Trinetra repo. Pick `a` for all, or choose items. For each one it downloads the draft build and shows the id, version, publisher, permissions and every binary's sha256, plus the Trinetra tag, commit and Go version that CI reports. It verifies the CI signature, asks `Co-sign <target>? [y/N]`, then asks for the key's passphrase and signs `plugin.json`. Check what is shown against what you reviewed. If anything differs, answer `n`: do not sign.
+   - It uploads `plugin.json.maint.sig` for each confirmed item, then starts `release.yml` once, after the last item. It refuses a release that is not a draft or already carries a maintainer signature.
+   - Ctrl-C abandons the current item and still starts the workflow, so signatures already uploaded are published.
+   - A single target works too: `trinetra-release cosign <id>-v<version> --key ~/path/to/maint.key`.
+4. That run packages each architecture of every co-signed draft, refuses any whose two signatures do not verify against the release keys, publishes the releases, and signs a new `index.json` and `capabilities.json` with the pointer key.
+5. Check it: `gh release view index` shows a fresh `index.json`, and a host running a release build lists the version as verified with `trinetra plugin catalog`.
+
+Every run is safe to repeat, cancel or run twice. If a run is lost or fails, start another:
+
+```
+gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins
+```
+
+To see what a run would do without writing anything, run it with `dry_run` set: `gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins -f dry_run=true`. It runs `plan` and `build` and prints the plan in the job summary. It never reaches `apply`, so it needs no keys.
+
+### What the run does
+
+- `plan` has no signing keys. It resolves the Trinetra release, lists all registry releases, and prints the draft plan and the sweep plan to the job summary.
+- `build` has a read-only token and no environment. It is the only job that runs plugin code.
+- `apply` runs in the `registry` environment. The drafts step holds the CI key, and the sweep step holds the pointer key.
+- The sweep re-signs the index when there are new packages, when the run did not come from the daily schedule (push or dispatch, so revocations and catalog changes ship at once), or when the current index is more than 6 days old. `FORCE_INDEX` is set to `1` on every non-scheduled run. The index lifetime stays 21 days.
+
+### Draft states
+
+For each wanted `<id>-v<version>`, the drafts step looks at the existing release:
+
+| Existing release | Action |
+|---|---|
+| none | create a draft with `<id>-<version>-build.tgz` and `build-info.json` |
+| draft, no maintainer signature, built from the same inputs | keep |
+| draft, no maintainer signature, built from other inputs | replace its assets |
+| draft with a maintainer signature | never touched here |
+| published, same source digest | nothing to do |
+| published, different source digest | error: "changed without a version bump" |
+| published before source tracking (no recorded digest) | notice only |
+
+An unsigned draft whose tag no longer matches any wanted plugin version is deleted. "Same inputs" means the same plugin id and version, Trinetra tag and commit, Go version and source digest, as recorded in `build-info.json`.
 
 ## First-party plugins
 
-`uptime`, `slo` and `prometheus` are developed in the Trinetra repository (`plugins/<id>`), where they are tested against the daemon. To publish a new version, copy the directory here unchanged in a pull request, with the version bumped in `plugin.json`.
+`uptime`, `slo`, `prometheus` and the other first-party plugins are developed in the Trinetra repository (`plugins/<id>`), where they are tested against the daemon. The registry does not hold a copy. It builds them from the latest published Trinetra release and never copies files. To publish a new version, bump `version` in Trinetra (`scripts/bump-plugins.sh`) and release Trinetra.
+
+A registry plugin may not use the id of a first-party plugin. The build stops with `<id>: a registry plugin may not use the id of a first-party plugin`.
+
+## Which Trinetra version CI uses
+
+Nothing is pinned. At the start of each run, `plan` picks the highest Trinetra release that is published (not a draft), has a strict tag (`vX.Y.Z` or `vX.Y.Z-word.N`) and carries `manifest.json`, `manifest.ci.sig` and `manifest.maint.sig`. Betas count. The later jobs use that exact commit, so one run never mixes two Trinetra versions.
+
+If a signed Trinetra release carries a tag that looks like a version but is not strict, the run fails with an error naming it: `release <tag> is signed but its tag is not in the form vX.Y.Z or vX.Y.Z-word.N; set TRINETRA_REF_OVERRIDE or fix the tag`.
+
+Emergency pin: if a new Trinetra release breaks the registry scripts, set the repository variable `TRINETRA_REF_OVERRIDE` (Settings, Secrets and variables, Actions, Variables) to the last good tag. It must be a strict tag, or the run fails with `TRINETRA_REF_OVERRIDE is not a valid Trinetra tag`. Every run prints the warning `TRINETRA_REF_OVERRIDE is set to <tag>` while it is set. Clear it once the fix is released.
 
 ## Capabilities catalog
 
-`capabilities/<name>@<major>/<minor>.json` holds each capability contract and `capabilities/<name>@<major>/meta.json` names its `default_provider`. `release.yml` and `resign.yml` build `capabilities.json` from them with the same serial as the index, sign it with the pointer key and publish `capabilities.json` and `capabilities.json.sig` on the `index` release beside `index.json`.
+`capabilities/<name>@<major>/<minor>.json` holds each capability contract and `capabilities/<name>@<major>/meta.json` names its `default_provider`. `release.yml` builds `capabilities.json` from them with the same serial as the index, signs it with the pointer key and publishes `capabilities.json` and `capabilities.json.sig` on the `index` release beside `index.json`.
 
 - A new catalog entry or a new minor needs maintainer review: it defines an interface other plugins will depend on.
 - Minors are append-only. Never edit a published `<minor>.json`; add the next minor instead.
-- The catalog source is read when `release.yml` or `resign.yml` runs. After merging a catalog change, run `gh workflow run resign.yml` to publish it.
+- The catalog source is read when `release.yml` runs. A merge to `main` starts it, and the sweep re-signs the index on every push, so a catalog change ships with the merge.
 
 ## Revoking a version
 
@@ -78,17 +133,15 @@ Add an entry to `revoked.json` and merge it:
 ]
 ```
 
-An empty or missing `versions` revokes every version of that plugin. `publish.yml` runs on changes to `revoked.json`, but the index is only rebuilt by `release.yml` or `resign.yml`: run `gh workflow run resign.yml` to ship the revocation now. Hosts disable a revoked plugin on their next index refresh.
+An empty or missing `versions` revokes every version of that plugin. The merge starts `release.yml`, which re-signs the index because the run came from a push. To ship it again by hand, run `gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins`. Hosts disable a revoked plugin on their next index refresh.
 
 ## Keeping the catalog fresh
 
-The index expires 21 days after it is signed, and `resign.yml` re-signs it every Monday with a new serial. If the weekly run stops (for example Actions disabled, or the secret removed), hosts show a stale-catalog warning after expiry: installed plugins keep running, but new registry installs are refused. To re-sign by hand: `gh workflow run resign.yml`.
+The index expires 21 days after it is signed. `release.yml` runs daily and re-signs the index when it is more than 6 days old, with a new serial. If the daily run stops, hosts show a stale-catalog warning after expiry: installed plugins keep running, but new registry installs are refused. To re-sign by hand: `gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins`.
 
-`resign.yml` needs an existing `index` release, so it fails until the first `release.yml` run has created one.
+GitHub disables scheduled workflows on a public repository after 60 days without repository activity. The registry sees commits less often now, so check the Actions tab now and then. If the schedule was disabled, re-enable it and run the workflow by hand.
 
-## Updating the Trinetra version the workflows use
-
-All four workflows build `trinetra-registry` from the Trinetra repository at `TRINETRA_REF`, pinned to a commit or tag. Move it forward in one pull request that changes all four files, after checking that the new Trinetra version's `host_api` still serves the published plugins (`trinetra-registry check` runs in `pr.yml`). Pin release tags or commits, not branches.
+The first run that publishes something on a new registry finds no `index` release and bootstraps one.
 
 ## Key rotation and compromise
 
@@ -96,11 +149,20 @@ The registry uses the Trinetra release keys, so it rotates with them: when the r
 
 If a key may be compromised:
 
-- **CI or pointer key:** rotate it with the release keys, replace the secret here, and run `resign.yml`. Either key alone cannot make a plugin verified, because packages also need the maintainer signature.
+- **CI or pointer key:** rotate it with the release keys, replace the secret here, and run `release.yml`. Either key alone cannot make a plugin verified, because packages also need the maintainer signature.
 - **Maintainer key:** rotate it with the release keys, then revoke in `revoked.json` every version signed after the suspected compromise, and re-publish clean versions.
 
 ## Troubleshooting
 
-- **`publish.yml` says the version already exists.** Releases are immutable: bump the version, or delete the draft release if it was never co-signed.
-- **`release.yml` fails at the index step with a signature error.** The draft's `plugin.json.maint.sig` was made with a key the pinned Trinetra build does not trust, or `plugin.json` changed after the CI signature. Re-run `publish.yml` for a fresh draft and co-sign again.
+Messages appear as annotations on the run and in the `apply` job log.
+
+- **`<id> <version> is published with different source; bump the version in Trinetra (scripts/bump-plugins.sh <id>)` or `... bump the version in plugins/<id>/plugin.json`** (a plugin "changed without a version bump"). The plugin's shipped files or the Go version changed, but the version did not. A published version is immutable, so it is never rebuilt. For a first-party plugin, run `scripts/bump-plugins.sh <id>` in Trinetra, merge and release; for a community plugin the message says `bump the version in plugins/<id>/plugin.json`, so raise the version there. CI should have caught this earlier. The rest of the run still happens.
+- **`<tag>: not published: <reason>. If the draft was rebuilt after signing: trinetra-release cosign <tag> --force-resign`** (signature does not verify after a rebuild). The draft was replaced after you signed it, so the uploaded `plugin.json.maint.sig` no longer matches. The sweep skips that draft and publishes the rest. Run the command shown and confirm again. The reason is one of "download failed", "the build or the maintainer signature is missing", "the build archive is not a plain set of files", "the manifest id or version does not match the tag", "packaging <arch> failed", "the packages do not verify", "uploading the packages failed" or "publishing the draft failed". For "uploading the packages failed" and "publishing the draft failed", just run `release.yml` again.
+- **`<tag>: published but its packages do not verify; delete this release`** (or `published but a package manifest does not match the tag`). A published plugin release is not valid, for example one made by hand. It is reported on every run and never indexed. Delete the release with `gh release delete <tag>`. The next run builds a fresh draft if the version is still wanted.
+- **`<tag>: published but not staged for the index; the next run will index it`.** The run published the release but could not hand its packages to the index step. Run `release.yml` again.
+- **`cannot download the current index; leaving it in place. re-upload the previous index.json and index.json.sig to release index, or delete release index so the next run bootstraps`.** The sweep refuses to replace an index it cannot read. Follow the message.
+- **`<id>: a registry plugin may not use the id of a first-party plugin`.** Rename the community plugin.
+- **`release <tag> is signed but its tag is not in the form vX.Y.Z or vX.Y.Z-word.N`.** See "Which Trinetra version CI uses": fix the tag or set `TRINETRA_REF_OVERRIDE`.
+- **`TRINETRA_REF_OVERRIDE is not a valid Trinetra tag`.** The variable is not a strict tag. Fix or clear it.
+- **A co-signed draft did not go live.** Start a run: `gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins`. One run publishes every co-signed draft. If `trinetra-release cosign` could not start the workflow, it prints this command.
 - **Hosts still show the old catalog.** They refresh on their own schedule. `trinetra plugin catalog --refresh` on a host forces it.
