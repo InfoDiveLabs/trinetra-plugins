@@ -24,14 +24,17 @@ jobs:
       contents: write
     env:
       GH_REPO: ${{ github.repository }}
+    timeout-minutes: 15
     outputs:
+      ref: ${{ steps.out.outputs.ref }}
       commit: ${{ steps.out.outputs.commit }}
       build_ids: ${{ steps.out.outputs.build_ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-trinetra
+      - id: trinetra
+        uses: ./.github/actions/setup-trinetra
         with:
           token: ${{ github.token }}
           ref-override: ${{ vars.TRINETRA_REF_OVERRIDE }}
@@ -44,20 +47,8 @@ jobs:
       - name: Fetch the current index
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          dir=$(mktemp -d "$RUNNER_TEMP/index.XXXXXX")
-          if gh release download index -p index.json -D "$dir" 2> "$RUNNER_TEMP/index.err"; then
-            echo "$dir/index.json" > "$RUNNER_TEMP/index.path"
-          elif [ "$(cat "$RUNNER_TEMP/index.err")" = "release not found" ]; then
-            echo "-" > "$RUNNER_TEMP/index.path"
-          else
-            cat "$RUNNER_TEMP/index.err" >&2
-            exit 1
-          fi
+        run: bash scripts/fetch-index.sh "$RUNNER_TEMP/index.path"
       - name: Plan
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bash scripts/desired.sh "$RUNNER_TEMP/desired"
@@ -84,12 +75,14 @@ jobs:
             echo "plan produced an invalid plugin id" >&2
             exit 1
           fi
+          echo "ref=$TRINETRA_REF" >> "$GITHUB_OUTPUT"
           echo "commit=$TRINETRA_COMMIT" >> "$GITHUB_OUTPUT"
           echo "build_ids=$ids" >> "$GITHUB_OUTPUT"
   build:
     needs: plan
     if: needs.plan.outputs.build_ids != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -103,9 +96,12 @@ jobs:
       - name: Build
         env:
           BUILD_IDS: ${{ needs.plan.outputs.build_ids }}
+          PLAN_REF: ${{ needs.plan.outputs.ref }}
         run: |
           set -euo pipefail
-          bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
+          [[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
+          TRINETRA_REF="$PLAN_REF" bash scripts/desired.sh "$RUNNER_TEMP/desired"
           KEEP_GOING=1 ARCHES="amd64 arm64 arm" bash scripts/build-all.sh "$RUNNER_TEMP/build" $BUILD_IDS || status=$?
           for id in $BUILD_IDS; do
             if [ -d "$RUNNER_TEMP/build/$id" ]; then
@@ -114,7 +110,7 @@ jobs:
           done
           tar -C "$RUNNER_TEMP/build" -cf builds.tar .
           exit "${status:-0}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: builds
@@ -125,6 +121,7 @@ jobs:
     needs: [plan, build]
     if: ${{ !cancelled() && !inputs.dry_run && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: registry
     permissions:
       contents: write
@@ -150,15 +147,20 @@ jobs:
           mkdir "$RUNNER_TEMP/build"
           tar -xf "$RUNNER_TEMP/dl/builds.tar" -C "$RUNNER_TEMP/build"
       - name: Prepare
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PLAN_REF: ${{ needs.plan.outputs.ref }}
         run: |
           set -euo pipefail
+          strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
+          [[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/build"
-          bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          TRINETRA_REF="$PLAN_REF" bash scripts/desired.sh "$RUNNER_TEMP/desired"
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
           bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
       - name: Apply drafts
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           TRINETRA_CI_SIGNING_KEY: ${{ secrets.TRINETRA_CI_SIGNING_KEY }}
@@ -170,16 +172,8 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
-          dir=$(mktemp -d "$RUNNER_TEMP/index.XXXXXX")
-          if gh release download index -p index.json -D "$dir" 2> "$RUNNER_TEMP/index.err"; then
-            index=$dir/index.json
-          elif [ "$(cat "$RUNNER_TEMP/index.err")" = "release not found" ]; then
-            index=-
-          else
-            cat "$RUNNER_TEMP/index.err" >&2
-            exit 1
-          fi
-          bash scripts/sweep-plan.sh "$RUNNER_TEMP/releases.json" "$index" > "$RUNNER_TEMP/sweep.plan"
+          bash scripts/fetch-index.sh "$RUNNER_TEMP/index.path"
+          bash scripts/sweep-plan.sh "$RUNNER_TEMP/releases.json" "$(cat "$RUNNER_TEMP/index.path")" > "$RUNNER_TEMP/sweep.plan"
       - name: Apply sweep
         if: ${{ !cancelled() }}
         env:
