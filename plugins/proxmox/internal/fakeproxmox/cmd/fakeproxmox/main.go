@@ -17,7 +17,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/InfoDiveLabs/trinetra/plugins/proxmox/internal/fakeproxmox"
+	"github.com/InfoDiveLabs/trinetra-plugins/plugins/proxmox/internal/fakeproxmox"
 )
 
 func selfSigned() (tls.Certificate, []byte, error) {

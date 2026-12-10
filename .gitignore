@@ -3,3 +3,4 @@
 *.key
 *.seed
 .DS_Store
+dist/
