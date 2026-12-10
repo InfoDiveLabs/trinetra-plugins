@@ -45,8 +45,8 @@ tp() {
 
 # build_plugin <id> <desired-dir> <out-dir>: builds the plugin into <out-dir>/<id> with its build-info.json.
 build_plugin() {
-	(cd "$root" && tp check --out "$3" "$1")
-	cp "$2/$1.json" "$3/$1/build-info.json"
+	(cd "$root" && tp check --out "$3" "$1") &&
+		cp "$2/$1.json" "$3/$1/build-info.json"
 }
 
 manifest_version() {
