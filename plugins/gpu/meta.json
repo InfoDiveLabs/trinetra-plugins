@@ -1,1 +1,7 @@
-{"origin": "first-party", "maintainers": ["Suraj-Tiwari"], "security_contact": "https://github.com/InfoDiveLabs/trinetra-plugins/security/advisories/new"}
+{
+  "origin": "community",
+  "maintainers": [
+    "Suraj-Tiwari"
+  ],
+  "security_contact": "https://github.com/InfoDiveLabs/trinetra-plugins/security/advisories/new"
+}
