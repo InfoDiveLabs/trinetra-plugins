@@ -107,10 +107,9 @@ publish_one() {
 		reason="the packages do not verify"
 		return 1
 	fi
-	if body=$(gh release view "$tag" --json body 2>/dev/null | jq -r '.body // ""' 2>/dev/null); then
-		if ! grep -q '^trinetra-build: ' <<<"$body" || ! grep -q '^trinetra-source-v2: ' <<<"$body"; then
-			echo "::warning::$tag: the release has no trinetra-build/trinetra-source-v2 trailers and will plan as legacy"
-		fi
+	if ! body=$(gh release view "$tag" --json body 2>/dev/null | jq -r '.body // ""' 2>/dev/null) || ! grep -q '^trinetra-source-v2: ' <<<"$body"; then
+		reason="the release has no trinetra-source-v2 trailer; it was not built by this registry's flow"
+		return 1
 	fi
 	if ! gh release upload "$tag" "$pk"/*.tgz --clobber; then
 		reason="uploading the packages failed"

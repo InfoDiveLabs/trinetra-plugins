@@ -6,7 +6,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rc=$?; rm -rf "$tmp"; exit $rc' EXIT
 root=$tmp/root
-td=$tmp/td
 mkdir -p "$root/plugins/_template" "$root/plugins/net" "$root/plugins/nomanifest"
 echo '{"id":"net","version":"1.2.3"}' >"$root/plugins/net/plugin.json"
 echo '{}' >"$root/plugins/_template/plugin.json"
@@ -30,13 +29,17 @@ export FAKE_LOG=$tmp/log
 TRINETRA_PLUGIN_BIN=$here/bin/trinetra-plugin tp check --out x
 assert_eq tp-bin 'tp check --out x' "$(cat "$FAKE_LOG")"
 unset TRINETRA_PLUGIN_BIN
-for bad in 'v0.1' 'v0.1.0-rc.1' '$(touch pwned)' 'v01.0.0' $'v0.1.0\nv0.2.0' ''; do
+for bad in $'v0.1.0\n\n' 'v0.1' 'v0.1.0-rc.1' '$(touch pwned)' 'v01.0.0' $'v0.1.0\nv0.2.0' ''; do
 	printf '%s\n' "$bad" >"$root/.sdk-tool-version"
 	rc=0
 	err=$(tp version 2>&1) || rc=$?
 	assert_eq "pin-rc-$bad" 1 "$rc"
 	assert_eq "pin-msg-$bad" '.sdk-tool-version is not a vX.Y.Z version' "$err"
 done
+printf 'v0.1.0' >"$root/.sdk-tool-version"
+rc=0
+tp version >/dev/null 2>&1 || rc=$?
+assert_eq pin-nonl 1 "$rc"
 test ! -e pwned
 
 split_tag net-v2-v1.0.0

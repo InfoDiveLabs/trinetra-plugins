@@ -35,12 +35,12 @@ run() {
 }
 count() { grep -c -- "$1" "$FAKE_LOG" || true; }
 index_json() { echo "{}" >"$FAKE_STATE/index.json"; printf '{"issued":"%s","plugins":[]}\n' "$1" >"$FAKE_INDEX"; }
-drafts() { local i p=""; for i in "$@"; do p+="publish $i-v1.0.0 $i 1.0.0"$'\n'; done; printf '%s' "$p"; }
+drafts() { local i p=""; for i in "$@"; do [ -f "$FAKE_STATE/$i-v1.0.0.json" ] || echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source-v2: def"}' >"$FAKE_STATE/$i-v1.0.0.json"; p+="publish $i-v1.0.0 $i 1.0.0"$'\n'; done; printf '%s' "$p"; }
 
 setup
 index_json "$(ts 100)"
 ids=(a b c d e f g h i j k)
-for i in "${ids[@]}"; do echo '{"body":"placeholder"}' >"$FAKE_STATE/$i-v1.0.0.json"; done
+for i in "${ids[@]}"; do echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source-v2: def"}' >"$FAKE_STATE/$i-v1.0.0.json"; done
 run "$(drafts "${ids[@]}")"
 assert_eq all-rc 0 "$rc"
 assert_eq all-undraft 11 "$(count '--draft=false')"
@@ -57,7 +57,6 @@ assert_eq verify-before-undraft 1 "$(grep -n 'registry index .*example.invalid' 
 assert_eq prev-used 1 "$(count 'registry index .*-base-url https://github.com/org/repo/releases/download/{id}-v{version}/ .*-prev .*-revoked ')"
 assert_eq key-not-logged 0 "$(grep -c "$key" "$FAKE_LOG" || true)"
 case "$out" in *"$key"*) assert_eq key-not-printed no yes ;; esac
-assert_eq notrailer-warn 11 "$(grep -c '::warning::.*has no trinetra-build' <<<"$out")"
 
 setup
 index_json "$(ts 100)"
@@ -291,8 +290,17 @@ fi
 
 setup
 index_json "$(ts 100)"
+echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source-v2: def"}' >"$FAKE_STATE/uptime-v1.0.0.json"
 run $'publish uptime-v1.0.0 uptime 1.0.0\nindex uptime-v1.0.1 uptime 1.0.1\n'
 assert_eq contracts-rc 0 "$rc"
 assert_eq contracts-undraft 1 "$(count '--draft=false')"
 assert_eq contracts-packages 3 "$(count '^registry package .*uptime-1.0.0-linux-')"
 assert_eq contracts-index-sign 1 "$(count 'registry sign .* -kind index')"
+
+setup
+index_json "$(ts 100)"
+echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source: def"}' >"$FAKE_STATE/a-v1.0.0.json"
+run "$(drafts a)"
+assert_eq nov2-rc 1 "$rc"
+assert_eq nov2-undraft 0 "$(count '--draft=false')"
+case "$out" in *"::error::a-v1.0.0:"*"trinetra-source-v2"*) ;; *) assert_eq nov2-msg error "$out" ;; esac

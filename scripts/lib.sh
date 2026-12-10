@@ -2,6 +2,8 @@
 # Usage: source scripts/lib.sh   (expects root to be set)
 # Helpers shared by the build scripts.
 
+id_re='^[a-z][a-z0-9-]{1,31}$'
+pin_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 version_re='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?'
 
 plugin_ids() {
@@ -15,13 +17,20 @@ plugin_ids() {
 }
 
 sdk_pin() {
-	local pin
-	pin=$(cat "$root/.sdk-tool-version" 2>/dev/null) || pin=""
-	if ! LC_ALL=C grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' <<<"$pin" || [[ $pin == *$'\n'* ]]; then
-		echo ".sdk-tool-version is not a vX.Y.Z version" >&2
-		return 1
+	local f="$root/.sdk-tool-version" raw
+	if [ -f "$f" ] && [ ! -L "$f" ]; then
+		raw=$(head -c 65 "$f"; printf x)
+		raw=${raw%x}
+		if [[ $raw == *$'\n' ]]; then
+			raw=${raw%$'\n'}
+			if [[ $raw =~ $pin_re ]]; then
+				printf '%s\n' "$raw"
+				return 0
+			fi
+		fi
 	fi
-	printf '%s\n' "$pin"
+	echo ".sdk-tool-version is not a vX.Y.Z version" >&2
+	return 1
 }
 
 tp() {

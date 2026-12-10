@@ -72,8 +72,10 @@ jobs:
         run: |
           set -euo pipefail
           ids=$(awk '$1 == "create" || $1 == "replace" { print $3 }' "$RUNNER_TEMP/draft.plan" | sort -u)
+          root=$PWD
+          source scripts/lib.sh
           for id in $ids; do
-            [[ $id =~ ^[a-z][a-z0-9-]{1,39}$ ]] || { echo "plan produced an invalid plugin id" >&2; exit 1; }
+            [[ $id =~ $id_re ]] || { echo "plan produced an invalid plugin id" >&2; exit 1; }
           done
           matrix=$(printf '%s\n' $ids | jq -Rsc 'split("\n") | map(select(. != ""))')
           echo "ref=$TRINETRA_REF" >> "$GITHUB_OUTPUT"
@@ -107,11 +109,11 @@ jobs:
         run: |
           set -euo pipefail
           strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
-          [[ $PLUGIN_ID =~ ^[a-z][a-z0-9-]{1,39}$ ]] || { echo "invalid plugin id" >&2; exit 1; }
-          [[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
-          [[ $PLAN_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "plan commit is not a 40-hex sha" >&2; exit 1; }
           root=$PWD
           source scripts/lib.sh
+          [[ $PLUGIN_ID =~ $id_re ]] || { echo "invalid plugin id" >&2; exit 1; }
+          [[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
+          [[ $PLAN_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "plan commit is not a 40-hex sha" >&2; exit 1; }
           TRINETRA_REF="$PLAN_REF" TRINETRA_COMMIT="$PLAN_COMMIT" bash scripts/desired.sh "$RUNNER_TEMP/desired"
           mkdir "$RUNNER_TEMP/build"
           tp check --out "$RUNNER_TEMP/build" "$PLUGIN_ID"
@@ -149,18 +151,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/build"
-          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate --jq '.artifacts[].name')
-          while IFS= read -r name; do
-            [ -n "$name" ] || continue
-            if ! [[ $name =~ ^build-([a-z][a-z0-9-]{1,39})$ ]]; then
-              echo "::warning::ignoring an unexpected artifact"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --paginate > "$RUNNER_TEMP/jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate > "$RUNNER_TEMP/artifacts.json"
+          ids=$(bash scripts/pick-artifacts.sh "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/artifacts.json")
+          for id in $ids; do
+            if gh run download "$GITHUB_RUN_ID" -n "build-$id" -D "$RUNNER_TEMP/dl/$id" &&
+              [ -f "$RUNNER_TEMP/dl/$id/build.tar" ] && [ ! -L "$RUNNER_TEMP/dl/$id/build.tar" ] &&
+              mkdir "$RUNNER_TEMP/build/$id" &&
+              tar -xf "$RUNNER_TEMP/dl/$id/build.tar" -C "$RUNNER_TEMP/build/$id"; then
               continue
             fi
-            id=${BASH_REMATCH[1]}
-            gh run download "$GITHUB_RUN_ID" -n "$name" -D "$RUNNER_TEMP/dl/$id"
-            mkdir "$RUNNER_TEMP/build/$id"
-            tar -xf "$RUNNER_TEMP/dl/$id/build.tar" -C "$RUNNER_TEMP/build/$id"
-          done <<<"$names"
+            echo "::warning::$id: the build artifact is missing or malformed; skipping"
+            rm -rf "${RUNNER_TEMP:?}/build/$id"
+          done
       - name: Prepare
         if: ${{ !cancelled() }}
         env:
@@ -173,7 +176,7 @@ jobs:
           [[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
           [[ $PLAN_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "plan commit is not a 40-hex sha" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/build"
-          TRINETRA_REF="$PLAN_REF" TRINETRA_COMMIT="$PLAN_COMMIT" bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          TRINETRA_REF="$PLAN_REF" TRINETRA_COMMIT="$PLAN_COMMIT" env -u GH_TOKEN bash scripts/desired.sh "$RUNNER_TEMP/desired"
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
           bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
       - name: Apply drafts
