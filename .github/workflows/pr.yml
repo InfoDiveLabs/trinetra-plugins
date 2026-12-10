@@ -32,7 +32,7 @@ jobs:
           done < "$RUNNER_TEMP/ids"
           echo "ids=$(jq -Rsc 'split("\n") | map(select(. != ""))' "$RUNNER_TEMP/ids")" >> "$GITHUB_OUTPUT"
   check:
-    name: plugins (${{ matrix.id }})
+    name: check (${{ matrix.id }})
     needs: list
     if: needs.list.outputs.ids != '[]'
     runs-on: ubuntu-latest

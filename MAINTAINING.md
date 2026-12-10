@@ -30,7 +30,7 @@ Repository settings, done once:
 - Environment `registry`, deployments limited to the `main` branch, with two secrets:
   - `TRINETRA_CI_SIGNING_KEY`: the release CI key's seed (the same value as the Trinetra repo's `release` environment).
   - `TRINETRA_POINTER_SIGNING_KEY`: the release pointer key's seed (the same value as the Trinetra repo's `channels` environment).
-- Branch protection on `main`: pull requests required; the required status checks are exactly `plugins` and `scaffold`, with "Require branches to be up to date" on. Never add a `plugins (<id>)` leg: the set of legs changes with every pull request.
+- Branch protection on `main`: pull requests required; the required status checks are exactly `plugins` and `scaffold`, with "Require branches to be up to date" on. Never add a `check (<id>)` leg: the set of legs changes with every pull request.
 - CODEOWNERS enforcement on `main` ("Require review from Code Owners") is not on yet: with a single maintainer it would block every merge. Turn it on when a second maintainer joins, so each plugin's maintainers review its changes.
 - Private vulnerability reporting on, so the `security_contact` URL in `meta.json` works.
 - Recommended, in the Trinetra repository: a tag ruleset that restricts creating, moving and deleting `v*` tags to maintainers. The `apply` job builds its signing tool from the latest published Trinetra release, so this closes the gap at its source.
@@ -48,7 +48,7 @@ Maintainer machine:
 
 ## Reviewing a plugin pull request
 
-`pr.yml` runs `list` → `plugins (<id>)` → `plugins`. `list` runs `trinetra-plugin check --changed --list --base <base>` to name the changed plugins (every plugin when a shared input such as `.go-version` or `.sdk-tool-version` changed). One `plugins (<id>)` job per name runs `trinetra-plugin check --base <base> <id>` (module, manifest, lint, capabilities, ownership including the placeholder maintainer, imports, tests, build and the version bump rule). `plugins` passes only when `list` passed and every leg passed, or there were no legs because nothing changed. `scaffold` checks that `.github/CODEOWNERS` is current, that the handbook in `docs/` still names every permission and that a freshly scaffolded plugin passes `check`. The review is about what CI cannot judge:
+`pr.yml` runs `list` → `check (<id>)` → `plugins`. `list` runs `trinetra-plugin check --changed --list --base <base>` to name the changed plugins (every plugin when a shared input such as `.go-version` or `.sdk-tool-version` changed). One `check (<id>)` job per name runs `trinetra-plugin check --base <base> <id>` (module, manifest, lint, capabilities, ownership including the placeholder maintainer, imports, tests, build and the version bump rule). `plugins` passes only when `list` passed and every leg passed, or there were no legs because nothing changed. `scaffold` checks that `.github/CODEOWNERS` is current, that the handbook in `docs/` still names every permission and that a freshly scaffolded plugin passes `check`. The review is about what CI cannot judge:
 
 - **Permissions match the code.** Every permission in `plugin.json` has a one-line reason in the plugin README, and the code uses it. Ask for anything broader than the features need to be dropped.
 - **Network use is declared.** No outbound connection without `net.outbound`, and the README says where data goes.

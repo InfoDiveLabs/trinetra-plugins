@@ -41,6 +41,7 @@ assert_eq list-cmd 1 "$(has "$list" '          tp check --changed --list --base 
 assert_eq list-validates 1 "$(grep -c 'id =~ \$id_re' <<<"$list")"
 
 check=$(job "$pr" check)
+assert_eq check-name 1 "$(has "$check" '    name: check (${{ matrix.id }})')"
 assert_eq check-if 1 "$(has "$check" "    if: needs.list.outputs.ids != '[]'")"
 assert_eq check-matrix 1 "$(has "$check" '        id: ${{ fromJSON(needs.list.outputs.ids) }}')"
 assert_eq check-env 1 "$(has "$check" '          PLUGIN_ID: ${{ matrix.id }}')"
