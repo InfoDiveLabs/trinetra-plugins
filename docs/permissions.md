@@ -276,26 +276,22 @@ Consent line: "can download new images and recreate these Docker Compose project
 
 ### Docker through sudo
 
-When the daemon does not run as root and reaches Docker with `sudo -n docker`, a sudoers rule written for monitoring (`docker ps`, `docker stats`, `docker logs`) does not cover these commands. The action then fails with `Trinetra reaches Docker through sudo and the sudoers rule does not allow "docker <verb>"; see trinetra doctor`, and `trinetra doctor` lists what is missing for control, prune and Compose on their own lines. Add the rule with `sudo visudo -f /etc/sudoers.d/trinetra-docker`, replacing `trinetra` with the user the daemon runs as and `/usr/bin/docker` with what `command -v docker` prints:
+When the daemon does not run as root and reaches Docker with `sudo -n docker`, a sudoers rule written for monitoring does not cover these commands, and each broker needs its own rule. The action then fails with `Trinetra reaches Docker through sudo and the sudoers rule does not allow "docker <verb>"; see trinetra doctor`. `trinetra doctor` lists what is missing for control, prune and Compose on their own lines; see [Docker through sudo](https://github.com/InfoDiveLabs/trinetra/blob/develop/docs/handbook/15-plugins.md#docker-through-sudo) in the Trinetra handbook.
 
-```
-Cmnd_Alias TRINETRA_DOCKER_READ = /usr/bin/docker ps -aq --no-trunc, \
-    /usr/bin/docker inspect --type container --format *, \
-    /usr/bin/docker system df --format json
-Cmnd_Alias TRINETRA_DOCKER_CONTROL = /usr/bin/docker start -- *, \
-    /usr/bin/docker stop -t * -- *, /usr/bin/docker restart -t * -- *, \
-    /usr/bin/docker pause -- *, /usr/bin/docker unpause -- *, \
-    /usr/bin/docker kill -s KILL -- *
-Cmnd_Alias TRINETRA_DOCKER_PRUNE = /usr/bin/docker image prune -f, \
-    /usr/bin/docker builder prune -f, \
-    /usr/bin/docker image prune -a -f --filter until\=24h
-Cmnd_Alias TRINETRA_DOCKER_UPDATE = /usr/bin/docker compose version, \
-    /usr/bin/docker ps -aq --no-trunc --filter label\=com.docker.compose.project\=*, \
-    /usr/bin/docker compose -p * --project-directory * -f *
-trinetra ALL=(root) NOPASSWD: TRINETRA_DOCKER_READ, TRINETRA_DOCKER_CONTROL, TRINETRA_DOCKER_PRUNE, TRINETRA_DOCKER_UPDATE
+Add only the lines for the permissions you grant, in `/etc/sudoers.d/trinetra` (`visudo -f`; use the path `command -v docker` prints, and the daemon's user):
+
+```text
+# monitoring (already needed for the container list)
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker ps *, /usr/bin/docker stats *, /usr/bin/docker logs *, /usr/bin/docker info *
+# docker.control
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker start *, /usr/bin/docker stop *, /usr/bin/docker restart *, /usr/bin/docker pause *, /usr/bin/docker unpause *, /usr/bin/docker kill *
+# docker.prune
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker image prune *, /usr/bin/docker builder prune *
+# docker.update (also needs ps and inspect)
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker compose *
 ```
 
-Leave out the aliases for permissions you do not grant. In sudoers a `*` also matches spaces, and any rule that lets a user run `docker` as root lets that user act as root through Docker: it is the same trust as membership of the `docker` group. Plugins never run sudo; only the daemon does.
+These rules let the daemon's user run those Docker commands with any arguments, which is close to root on that host: `docker inspect` prints environment variables and `docker compose` runs whatever a compose file says. Trinetra's own checks are what keep plugins inside the grant; the rule only makes the commands reachable.
 
 ## Audit
 
