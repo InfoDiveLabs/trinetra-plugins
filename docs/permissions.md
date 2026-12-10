@@ -10,7 +10,7 @@ A plugin can only do what its manifest requests and the operator approved. The c
 | `metrics.publish` | can add its own metrics to Trinetra's charts and history | `Plugin.PublishSeries` (`p.Publish`) |
 | `alerts.read` | can see active and past alerts | `Plugin.ActiveAlerts` (`p.ActiveAlerts()`) |
 | `alerts.raise` | can raise and resolve its own alerts through your notification channels | `Plugin.RaiseAlert`, `Plugin.ResolveAlert` |
-| `docker.read` | can see your Docker containers and their resource use | `Plugin.Containers` (`p.Containers()`), container fields in `Snapshot` |
+| `docker.read` | can see your Docker containers, their images, health and resource use | `Plugin.Containers` (`p.Containers()`), container fields in `Snapshot`, the `docker.df` probe (host_api 1.3) |
 | `logs.read` | can read container logs, which may contain secrets | `Plugin.ContainerLogs` (`p.ContainerLogs()`, also needs `docker.read`) |
 | `fleet.read` | can see the fleet's nodes and their status | `Plugin.FleetNodes` (`p.FleetNodes()`) |
 | `net.outbound` | can make outbound network connections | Network access to other hosts |
@@ -21,6 +21,9 @@ A plugin can only do what its manifest requests and the operator approved. The c
 | `logs.files` | can read these log files on this host, which may contain secrets | The host log files matching `log_files` (host_api 1.2) |
 | `net.icmp` | can send ping (ICMP echo) requests to any address and look up host names | Ping through the host (host_api 1.2) |
 | `resources.raise` | can use more memory, CPU or tasks than the default plugin limits | The `resources` limits, up to the admin's ceilings `plugins.max_memory`, `plugins.max_cpu` and `plugins.max_tasks` (host_api 1.2) |
+| `docker.control` | can start, stop, restart, pause, unpause and kill these Docker containers when an admin asks | `Plugin.ContainerAction` (`p.ContainerAction()`) on the containers the admin picked (host_api 1.3) |
+| `docker.prune` | can delete unused Docker images and build cache to free disk space | `Plugin.DockerPrune` (`p.DockerPrune()`) (host_api 1.3) |
+| `docker.update` | can download new images and recreate these Docker Compose projects | `Plugin.ComposeUpdate` (`p.ComposeUpdate()`) on the Compose projects the admin picked (host_api 1.3) |
 
 `alerts.deliver` has no `Plugin.*` method: it lets the core call the plugin. The plugin receives the title and body of every alert routed to one of its channels, so grant it only to a plugin you trust with that text. It needs `net.outbound` as well to reach a chat service.
 
@@ -132,8 +135,11 @@ The permissions you can grant today and their tiers:
 | `notify.send` | medium | read |
 | `logs.files` | medium | read |
 | `resources.raise` | medium | read |
+| `docker.control` | high | interactive or unattended |
+| `docker.prune` | high | interactive or unattended |
+| `docker.update` | high | interactive or unattended |
 
-The host API also knows a larger set of names for reads and actions on the host (containers, services, processes, packages, storage, guests and others). They are not grantable yet: a manifest that lists one fails validation until the release that ships its broker. The framework below is what those permissions will use.
+The host API also knows a larger set of names for reads and actions on the host (services, processes, packages, storage, guests and others). They are not grantable yet: a manifest that lists one fails validation until the release that ships its broker. The framework below is what every action permission uses; [Containers](#containers) covers the three Docker action permissions.
 
 ## Interactive and unattended
 
@@ -192,15 +198,15 @@ Some targets are refused whatever the grant says:
 
 - units matching `ssh*`, `sshd*`, `systemd-*`, `dbus*`, `getty@*`, `serial-getty@*`, `user@*`, `NetworkManager*`, `networking*`, `wpa_supplicant*` and `trinetra*`;
 - the processes `systemd`, `init`, `sshd`, `dbus-daemon`, `dbus-broker` and `trinetra*`;
-- the container Trinetra runs in. If Trinetra runs in a container it cannot identify, container control is off;
+- the container Trinetra runs in, any container that shares its network namespace, and any Compose project that contains one of them. If Trinetra runs in a container it cannot identify, container control and Compose updates are off;
 - anything on the admin's deny list, `plugins.control_deny`. It holds target names (containers, units, guests and programs); a trailing `*` makes a prefix. See [Configuration keys](https://github.com/InfoDiveLabs/trinetra/blob/develop/docs/handbook/15-plugins.md#configuration-keys) in the Trinetra handbook.
 
 ## Jobs and probes
 
-A **job** runs an action that outlives one request, such as a scrub or an image update. The call returns a job id and the plugin polls it, or gets a `job.done` event.
+A **job** runs an action that outlives one request, such as a container stop or a Compose update. The call returns a job id; the plugin polls it with `p.JobStatus(id)` (state `running`, `ok`, `failed` or `timeout`, exit code, output and result) or gets a `job.done` event with `id` and `state`. A job finishes even when the admin's browser request is gone.
 
 - 1 job per target and 4 per plugin.
-- The last 16 KiB of output is kept. Finished jobs are kept for an hour, up to 32.
+- The last 16 KiB of output is kept (64 KiB for a Compose update). Finished jobs are kept for an hour, up to 32.
 
 A **probe** is a read-only command or file compiled into the daemon. It takes no input from the plugin beyond an instance name the probe lists, and returns raw output. The plugin parses it. A new read is a reviewed table row, not a new parser in the daemon.
 
@@ -209,6 +215,88 @@ A **probe** is a read-only command or file compiled into the daemon. It takes no
 | Output | 64 KiB by default; at most 1 MiB |
 | Timeout | at most 20 seconds |
 | Calls per plugin | 60 a minute, 2 in flight |
+
+## Containers
+
+Four permissions cover Docker. `docker.read` only reads. The other three are action permissions: each call needs an admin's click (a ticket) unless the admin granted unattended use, and the daemon runs one fixed `docker` command for it. A plugin never sees the Docker socket. The names below need host_api `^1.3`, except the original `docker.read` fields.
+
+Wherever a plugin gets or sends a name, it is the container's or the Compose project's own name, never an id. The daemon resolves the name itself and acts by the id it found.
+
+### `docker.read`
+
+`p.Containers()` returns each container's name, state, CPU and memory use and, with host_api 1.3:
+
+- `id`, `image` (as configured, for example `nginx:1.27`), `image_id`, `health` (`healthy`, `unhealthy`, `starting`, or empty without a health check), `restarts`, `started_at` (Unix seconds) and `compose_project`;
+- `labels`, limited to keys that start with `com.docker.compose.`, `trinetra.` or `org.opencontainers.image.`, at most 32 per container, each value cut at 256 bytes.
+
+The details come from one fixed `docker inspect` template, cached for 10 seconds and shared by every plugin. No call returns a container's environment variables, its mounts or the raw inspect document, and no probe runs `docker inspect`.
+
+The `docker.df` probe (`p.Probe("docker.df", "")`) returns the output of `docker system df --format json`: the summary of space used by images, containers, local volumes and the build cache, one JSON object per line. It is the summary only, not the per-container listing. Timeout 20 seconds, output up to 1 MiB, cached for a minute.
+
+### `docker.control`
+
+Consent line: "can start, stop, restart, pause, unpause and kill these Docker containers when an admin asks". The consent screen names only the verbs the plugin's `scope` asks for, so a plugin that asks for `start`, `stop` and `restart` shows "can start, stop and restart these Docker containers when an admin asks", with a `verbs:` line under it.
+
+- **Verbs:** `start`, `stop`, `restart`, `pause`, `unpause` and `kill`. `kill` sends SIGKILL and nothing else. Nothing removes, creates, renames or execs into a container.
+- **Targets:** `all`, `label` (containers carrying the label `trinetra.control=true`), or up to 64 names or `prefix*` patterns. See [Targets](#targets). The label is a selector the admin can choose, never a permission by itself: a labelled container is a target only when the grant says `label` or `all`.
+- **Call:** `p.ContainerAction(ContainerActionRequest{Name, Verb, TimeoutS, Ticket})`. `start`, `pause`, `unpause` and `kill` finish within the call (8 second deadline). `stop` and `restart` return a job id, because `docker stop -t N` can take longer than an action may: `TimeoutS` is the stop timeout, 0 to 300 seconds, where 0 means 10. `TimeoutS` on any other verb is refused.
+- **Name:** must be a container Docker lists, under its exact name. The daemon resolves it with one fixed `docker inspect` at the moment of the call, checks the grant and the protected set against that container and runs `docker <verb> -- <id>` on the id it found, so a container recreated under the same name after the click is the one acted on, and only if it still matches.
+- **Never a target:** Trinetra's own container, and any container that shares its network namespace (`--network container:...` or a Compose `network_mode: service:...` that leads to Trinetra). If Trinetra runs in a container it cannot identify, all container control and Compose updates are off.
+- **A container that was created but never started** cannot be started while Trinetra runs in Docker: Docker reports no hostname, hosts or `resolv.conf` file for it yet, so the daemon cannot rule out that it shares Trinetra's network. Start it once with `docker start`; after that it can be controlled.
+- **Event:** after a successful action, every plugin holding `docker.read` receives a `container.action` event with `plugin`, `verb`, `target` and `user`.
+
+### `docker.prune`
+
+Consent line: "can delete unused Docker images and build cache to free disk space". The verbs:
+
+| Verb | Runs |
+|---|---|
+| `dangling` | `docker image prune -f`: untagged images. |
+| `build-cache` | `docker builder prune -f`: the build cache. |
+| `unused` | `docker image prune -a -f --filter until=24h`: every image no container uses, tagged ones included, that was created more than 24 hours ago. |
+
+- `unused` also removes the tagged images and the rollback copies you kept on purpose, as long as no container uses them. Docker's `until` filter uses the image's creation time, not when it was pulled, so an image pulled today but built a month ago counts as old. A plugin that asks for `unused` gets the consent detail line "unused: including every image no container uses".
+- Volumes, containers, networks and `docker system prune` are never pruned.
+- `p.DockerPrune(what, ticket)` returns a job id. One prune runs per host at a time, and never beside a Compose update. The job's `Result` is `{"reclaimed_bytes": N}`.
+- A prune acts on the host, not on a named object. A button or form for a prune action must not send a `target` parameter: the ticket would be bound to that target and the call, whose target is the host, would be refused.
+
+### `docker.update`
+
+Consent line: "can download new images and recreate these Docker Compose projects". The verb is `update`; targets are Compose project names, `prefix*` patterns or `all`.
+
+`p.ComposeUpdate(project, ticket)` returns a job id. The job runs `docker compose -p <project> --project-directory <dir> -f <file>... pull`, then `up -d --no-build`, with the working directory and compose files named by the labels Compose put on the project's containers.
+
+- **The labels are trusted.** The update reads `com.docker.compose.project.working_dir` and `com.docker.compose.project.config_files` from the project's containers. Whoever can set those labels can already run containers, so this adds no access, but it is the update's only source for where the project lives. A label `com.docker.compose.project.environment_file` other than `<working_dir>/.env` is refused.
+- **Every file Compose reads must be safe to read as root.** Compose follows references to other files: `include`, `extends`, `env_file`, `label_file`, the `file:` of secrets and configs, local build contexts and dockerfiles. Each compose file, each file it reaches this way, and every directory above each of them must be owned by root or by the daemon's user and must not be writable by group or others. A file that fails names its path in the refusal.
+- **Refused only when a path cannot be resolved ahead of time:** `${...}` interpolation in a path, a remote `include` (git, http or oci), nesting deeper than 4 levels, any YAML tag, or `$` or a file reference in `security_opt`. A compose file that was moved or deleted after `up` is refused with the path the update looked for.
+- **`up -d --no-build`** starts the project as its files describe it: services an admin stopped by hand are started again, and orphan containers are not removed. Nothing is built.
+- After a successful update, every plugin holding `docker.read` receives a `container.action` event with `verb: update` and the project name as `target`. A plugin that lists container actions should check the verb.
+- Updates run one at a time per host and never beside a prune. A project that contains Trinetra's own container, or a container sharing its network, is never a target.
+- The job keeps up to 64 KiB of Compose output, and the plugin can read it with `p.JobStatus`, so registry names, image names and anything else Compose prints are visible to the plugin.
+- Compose must be installed as the `docker compose` plugin; without it the call fails with "the Docker Compose plugin (docker compose) is not installed".
+
+### Docker through sudo
+
+When the daemon does not run as root and reaches Docker with `sudo -n docker`, a sudoers rule written for monitoring does not cover these commands, and each broker needs its own rule. The action then fails with `Trinetra reaches Docker through sudo and the sudoers rule does not allow "docker <verb>"; see trinetra doctor`. `trinetra doctor` lists what is missing for control, prune and Compose on their own lines; see [Docker through sudo](https://github.com/InfoDiveLabs/trinetra/blob/develop/docs/handbook/15-plugins.md#docker-through-sudo) in the Trinetra handbook.
+
+Add only the lines for the permissions you grant, in `/etc/sudoers.d/trinetra` (`visudo -f`; use the path `command -v docker` prints, and the daemon's user):
+
+```text
+# monitoring (already needed for the container list)
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker ps *, /usr/bin/docker stats *, /usr/bin/docker logs *, /usr/bin/docker info *
+# docker.read for plugins (container details and the docker.df summary)
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker system df *
+# docker.control
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker start *, /usr/bin/docker stop *, /usr/bin/docker restart *, /usr/bin/docker pause *, /usr/bin/docker unpause *, /usr/bin/docker kill *
+# docker.prune
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker image prune *, /usr/bin/docker builder prune *
+# docker.update (also needs ps and inspect)
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker compose *
+```
+
+**Give Docker sudoers rules or Docker socket access to the daemon's user only when no plugin runs unisolated.** An unisolated plugin (see [When no tier is available](#when-no-tier-is-available)) runs as the daemon's user and is not a security boundary: it can use anything that user can reach, including the Docker socket or Docker sudo rules, the control token, the state directory and the plugin grants, so it can grant itself more. `no_new_privs` and the non-dumpable daemon only block sudo and ptrace. Docker access for that user is root for its plugins too, past every check Trinetra makes. `trinetra doctor` prints `plugin unisolated: WARNING ...` whenever plugins run unisolated, naming Docker when the daemon's user reaches it by sudo or through the socket.
+
+These rules let the daemon's user run those Docker commands as root with any arguments. `docker compose *` **is** root-equivalent: a compose file can mount `/` and run anything. `docker inspect *` prints every container's environment variables. Grant them only to a daemon user you would trust with root; Trinetra's checks limit what plugins can ask the daemon to run, not what the daemon's user can run itself.
 
 ## Audit
 
@@ -227,6 +315,7 @@ A click relayed from a fleet master is honoured on the child and audited there w
 - An update that requests new permissions needs re-consent. Until then the plugin keeps running on its old grant.
 - The consent screens (web, `plugin install`, `plugin enable`, `plugin push`) list each permission with its scope underneath: the exact `log_files` patterns for `logs.files`, and the requested memory, CPU and tasks next to the defaults for `resources.raise`. The grant records that scope and the host enforces it, never the manifest on disk. A scope that widens counts as a new permission: an update that adds a log pattern or asks for more of a resource needs consent again, even though the permission name is unchanged. A plugin that uses a capability from another plugin also shows what it uses (see [Capabilities](capabilities.md#consent)).
 - On a fleet push each node applies its own `plugins.log_roots` and `plugins.max_*` ceilings. A node that refuses shows `failed` with the reason.
+- A plugin that provides a [capability](capabilities.md) and holds unattended use of an action permission gets one more detail line under that permission: "shared: other plugins that use this plugin's capabilities can make it act". Any plugin bound to its capability can then drive that action with no admin click. Nothing is refused; the line is there so the admin decides, and registry lint warns about it.
 - Install, enable, consent, config changes and disable are written to the plugin audit log.
 
 CLI: `trinetra plugin enable <id>` prompts; the web Integrations page shows the same list.
