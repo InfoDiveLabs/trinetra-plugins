@@ -153,9 +153,13 @@ jobs:
           mkdir "$RUNNER_TEMP/build"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --paginate > "$RUNNER_TEMP/jobs.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate > "$RUNNER_TEMP/artifacts.json"
-          ids=$(bash scripts/pick-artifacts.sh "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/artifacts.json")
-          for id in $ids; do
-            if gh run download "$GITHUB_RUN_ID" -n "build-$id" -D "$RUNNER_TEMP/dl/$id" &&
+          picked=$(bash scripts/pick-artifacts.sh "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/artifacts.json")
+          while IFS=$'\t' read -r id aid; do
+            [ -n "$id" ] || continue
+            mkdir -p "$RUNNER_TEMP/dl"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/dl/$id.zip" &&
+              mkdir "$RUNNER_TEMP/dl/$id" &&
+              unzip -q "$RUNNER_TEMP/dl/$id.zip" -d "$RUNNER_TEMP/dl/$id" &&
               [ -f "$RUNNER_TEMP/dl/$id/build.tar" ] && [ ! -L "$RUNNER_TEMP/dl/$id/build.tar" ] &&
               mkdir "$RUNNER_TEMP/build/$id" &&
               tar -xf "$RUNNER_TEMP/dl/$id/build.tar" -C "$RUNNER_TEMP/build/$id"; then
@@ -163,7 +167,7 @@ jobs:
             fi
             echo "::warning::$id: the build artifact is missing or malformed; skipping"
             rm -rf "${RUNNER_TEMP:?}/build/$id"
-          done
+          done <<<"$picked"
       - name: Prepare
         if: ${{ !cancelled() }}
         env:
