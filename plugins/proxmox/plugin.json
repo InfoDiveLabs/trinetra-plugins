@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "proxmox",
   "name": "Proxmox",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "InfoDiveLabs",
   "description": "Proxmox VE nodes, VMs, containers, storage and optional Backup Server status, with graphs and alerts for stopped guests, full storage and failed backups.",
   "host_api": "^1.0",
@@ -13,7 +13,7 @@
     "alerts.raise": "Raises alerts for stopped guests, offline nodes, full storage and failed or missing backups."
   },
   "license": "Apache-2.0",
-  "homepage": "https://github.com/InfoDiveLabs/trinetra/tree/main/plugins/proxmox",
+  "homepage": "https://github.com/InfoDiveLabs/trinetra-plugins/tree/main/plugins/proxmox",
   "binaries": [],
   "config_schema": {
     "type": "object",

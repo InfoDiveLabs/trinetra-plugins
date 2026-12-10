@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "mcp",
   "name": "MCP server",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "InfoDiveLabs",
   "description": "Lets AI assistants such as Claude and Cursor read this host's status, alerts, metrics, fleet nodes and containers over MCP. Read-only, bearer-token protected.",
   "host_api": "^1.1",
@@ -15,7 +15,7 @@
     "docker.read": "Lets assistants list containers."
   },
   "license": "Apache-2.0",
-  "homepage": "https://github.com/InfoDiveLabs/trinetra/tree/main/plugins/mcp",
+  "homepage": "https://github.com/InfoDiveLabs/trinetra-plugins/tree/main/plugins/mcp",
   "binaries": [],
   "config_schema": {
     "type": "object",
