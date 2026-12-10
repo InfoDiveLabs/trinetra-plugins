@@ -1,53 +1,51 @@
 # Contributing a plugin
 
-This registry takes community plugins. First-party plugins (`uptime`, `slo`, `prometheus` and the rest of the set shipped with Trinetra) live in the [Trinetra repository](https://github.com/InfoDiveLabs/trinetra) under `plugins/<id>` and are built from there. Do not open a pull request here for them, and do not reuse a first-party id: CI rejects it.
+First-party plugins (publisher `InfoDiveLabs`) and community plugins follow the same steps here: the same commands, checks, review and signatures. The only difference is `origin` in `meta.json`, and the `InfoDiveLabs` publisher is reserved for first-party plugins.
 
-## Author checklist
+The [plugin handbook](docs/README.md) explains every step. Start with the [authoring guide](docs/authoring.md). In short:
 
-Manifest (`plugin.json`):
+```
+go install github.com/InfoDiveLabs/trinetra/sdk/cmd/trinetra-plugin@latest
+trinetra-plugin new <id> --publisher "Your Name" --maintainer <github-login>
+trinetra-plugin codeowners
+cd plugins/<id>
+trinetra-plugin test
+trinetra-plugin check --base origin/main
+```
 
-- [ ] `schema` is `1`. `id` is 2-32 characters, lowercase letters, digits and `-`, starting with a letter, and matches the directory name.
-- [ ] `name`, `publisher`, `description` (at most 280 characters) are filled in. `homepage`, if set, is https.
-- [ ] `version` is semver (`1.2.3`). A published version is immutable: ship fixes as a new version.
-- [ ] `host_api` is the range you built against, for example `^1.0`. `trinetra-plugin check` fails if this core cannot serve it.
-- [ ] `permissions` lists only what the plugin uses. Each one is shown to the operator at install time.
-- [ ] `binaries` is `[]` in source. CI fills it in with `trinetra-registry hash`.
-- [ ] `config_schema` describes every setting. Mark secrets with `"format": "secret"`.
+## Checklist
+
+Manifest (`plugin.json`, see the [manifest reference](docs/manifest-reference.md)):
+
+- [ ] `id` matches the directory name: 2-32 characters, lowercase letters, digits and `-`, starting with a letter.
+- [ ] `name`, `publisher`, `description` (1 to 160 characters), an SPDX `license` and a `homepage` that links to the plugin source.
+- [ ] `version` is semver (`1.2.3`). A published version is immutable: change it with `trinetra-plugin bump`.
+- [ ] `host_api` is the range you built against, for example `^1.0`.
+- [ ] `permissions` lists only what the plugin uses, each with a one-sentence `permission_reasons` entry.
+- [ ] `binaries` is `[]` in source; the build fills it in.
+- [ ] `config_schema` describes every setting with a title and a description. Secrets use `"format": "secret"`.
 - [ ] `contributes` declares every slot, action and downloadable file. An action carries its own `min_role` and `permission`.
+
+Ownership:
+
+- [ ] `meta.json` names you (a GitHub login) in `maintainers`, and a `security_contact`.
+- [ ] `.github/CODEOWNERS` is regenerated with `trinetra-plugin codeowners`.
 
 Code:
 
-- [ ] Go standard library and the Trinetra plugin SDK only. No other third-party modules.
-- [ ] `go vet ./...` and `go test ./...` pass. Tests use the SDK's fake host (`pluginsdktest`).
+- [ ] Go standard library and the SDK only. Tests use the SDK's fake host (`pluginsdktest`).
 - [ ] The plugin never blocks the host: every outbound call has a timeout, and the plugin keeps working when its target is down.
 - [ ] No data leaves the machine unless the plugin declares `net.outbound`, and the README says where it goes.
 
 Pull request:
 
-- [ ] A short README in the plugin directory: what it does, each permission and why it is needed, configuration reference.
-- [ ] No binaries, generated files or vendored dependencies are committed.
-
-## Permission rationale
-
-Reviewers ask for a one-line reason per permission. State it in the plugin README, for example `net.outbound: probes the HTTP endpoints you configure`. Requests that are broader than the features need are sent back.
-
-## Local workflow
-
-Plugin work uses the `trinetra-plugin` tool, pinned in `.sdk-tool-version`. Run it from the registry root:
-
-```
-root=$PWD; source scripts/lib.sh   # defines tp, which runs the validated pin
-
-tp new <id>                 # scaffold a plugin
-tp check <id>               # validate, vet, test and build, like CI
-tp run <id>                 # run the plugin on a local daemon
-```
-
-`tp run` builds the plugin and starts it on a local Trinetra daemon. It asks you to confirm each permission and marks the plugin as in development.
+- [ ] A short README in the plugin directory: what it does, why it needs each permission (the generated block, written by `trinetra-plugin fmt`), and a configuration reference.
+- [ ] No binaries, `dist/`, generated files or vendored dependencies are committed.
+- [ ] `trinetra-plugin check --base origin/main` passes.
 
 ## Review criteria
 
-- Manifest honesty: permissions, config and slots match the code.
+- Manifest honesty: permissions, config and slots match the code. Requests broader than the features need are sent back.
 - Failure behavior: bad config, unreachable targets and slow responses degrade the plugin, not the host.
 - Size and scope: one plugin does one job.
-- Maintenance: a named publisher who will answer security reports.
+- Maintenance: a named publisher and maintainer who will answer security reports.
