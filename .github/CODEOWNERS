@@ -1,0 +1,26 @@
+* @Suraj-Tiwari
+
+# BEGIN generated from plugins/*/meta.json
+/plugins/assets/ @Suraj-Tiwari
+/plugins/channels/ @Suraj-Tiwari
+/plugins/correlate/ @Suraj-Tiwari
+/plugins/digest/ @Suraj-Tiwari
+/plugins/forecast/ @Suraj-Tiwari
+/plugins/gpu/ @Suraj-Tiwari
+/plugins/heartbeat/ @Suraj-Tiwari
+/plugins/logwatch/ @Suraj-Tiwari
+/plugins/mcp/ @Suraj-Tiwari
+/plugins/noise/ @Suraj-Tiwari
+/plugins/prometheus/ @Suraj-Tiwari
+/plugins/proxmox/ @Suraj-Tiwari
+/plugins/slo/ @Suraj-Tiwari
+/plugins/uptime/ @Suraj-Tiwari
+# END generated
+
+/plugins/*/meta.json @Suraj-Tiwari
+/capabilities/ @Suraj-Tiwari
+/.github/ @Suraj-Tiwari
+/scripts/ @Suraj-Tiwari
+/.go-version @Suraj-Tiwari
+/.sdk-tool-version @Suraj-Tiwari
+/revoked.json @Suraj-Tiwari

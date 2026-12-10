@@ -9,7 +9,7 @@ Manifest (`plugin.json`):
 - [ ] `schema` is `1`. `id` is 2-32 characters, lowercase letters, digits and `-`, starting with a letter, and matches the directory name.
 - [ ] `name`, `publisher`, `description` (at most 280 characters) are filled in. `homepage`, if set, is https.
 - [ ] `version` is semver (`1.2.3`). A published version is immutable: ship fixes as a new version.
-- [ ] `host_api` is the range you built against, for example `^1.0`. `trinetra-registry check` fails if this core cannot serve it.
+- [ ] `host_api` is the range you built against, for example `^1.0`. `trinetra-plugin check` fails if this core cannot serve it.
 - [ ] `permissions` lists only what the plugin uses. Each one is shown to the operator at install time.
 - [ ] `binaries` is `[]` in source. CI fills it in with `trinetra-registry hash`.
 - [ ] `config_schema` describes every setting. Mark secrets with `"format": "secret"`.
@@ -33,19 +33,17 @@ Reviewers ask for a one-line reason per permission. State it in the plugin READM
 
 ## Local workflow
 
-You need a checkout of the latest published Trinetra release tag (the version CI uses) and its `trinetra-registry` tool:
+Plugin work uses the `trinetra-plugin` tool, pinned in `.sdk-tool-version`. Run it from the registry root:
 
 ```
-git clone https://github.com/InfoDiveLabs/trinetra .trinetra
-git -C .trinetra checkout <latest release tag>
-(cd .trinetra && go install ./cmd/trinetra-registry)
+root=$PWD; source scripts/lib.sh   # defines tp, which runs the validated pin
 
-trinetra-registry check -dir plugins/<id>          # validate the manifest
-scripts/build-all.sh /tmp/build <id>               # vet, test, build and hash, like CI
-sudo trinetra plugin dev /tmp/build/<id>           # run the built plugin on a local daemon
+tp new <id>                 # scaffold a plugin
+tp check <id>               # validate, vet, test and build, like CI
+tp run <id>                 # run the plugin on a local daemon
 ```
 
-`trinetra plugin dev` runs a prebuilt, hashed build directory, not source. It asks you to confirm each permission and marks the plugin as in development.
+`tp run` builds the plugin and starts it on a local Trinetra daemon. It asks you to confirm each permission and marks the plugin as in development.
 
 ## Review criteria
 

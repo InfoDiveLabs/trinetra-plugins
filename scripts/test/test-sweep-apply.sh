@@ -15,8 +15,6 @@ export TRINETRA_POINTER_SIGNING_KEY=$key
 export GITHUB_REPOSITORY=org/repo
 export FAKE_LOG=$tmp/log FAKE_STATE=$tmp/state FAKE_ASSETS=$tmp/assets
 export FAKE_INDEX=$tmp/index.json
-export TRINETRA_DIR=$tmp/trin
-mkdir -p "$TRINETRA_DIR/plugins"
 
 ts() { # seconds-ago
 	local t=$(($(date +%s) - $1))
@@ -37,12 +35,12 @@ run() {
 }
 count() { grep -c -- "$1" "$FAKE_LOG" || true; }
 index_json() { echo "{}" >"$FAKE_STATE/index.json"; printf '{"issued":"%s","plugins":[]}\n' "$1" >"$FAKE_INDEX"; }
-drafts() { local i p=""; for i in "$@"; do p+="publish $i-v1.0.0 $i 1.0.0"$'\n'; done; printf '%s' "$p"; }
+drafts() { local i p=""; for i in "$@"; do [ -f "$FAKE_STATE/$i-v1.0.0.json" ] || echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source-v2: def"}' >"$FAKE_STATE/$i-v1.0.0.json"; p+="publish $i-v1.0.0 $i 1.0.0"$'\n'; done; printf '%s' "$p"; }
 
 setup
 index_json "$(ts 100)"
 ids=(a b c d e f g h i j k)
-for i in "${ids[@]}"; do echo '{"body":"placeholder"}' >"$FAKE_STATE/$i-v1.0.0.json"; done
+for i in "${ids[@]}"; do echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source-v2: def"}' >"$FAKE_STATE/$i-v1.0.0.json"; done
 run "$(drafts "${ids[@]}")"
 assert_eq all-rc 0 "$rc"
 assert_eq all-undraft 11 "$(count '--draft=false')"
@@ -59,7 +57,6 @@ assert_eq verify-before-undraft 1 "$(grep -n 'registry index .*example.invalid' 
 assert_eq prev-used 1 "$(count 'registry index .*-base-url https://github.com/org/repo/releases/download/{id}-v{version}/ .*-prev .*-revoked ')"
 assert_eq key-not-logged 0 "$(grep -c "$key" "$FAKE_LOG" || true)"
 case "$out" in *"$key"*) assert_eq key-not-printed no yes ;; esac
-assert_eq notrailer-warn 11 "$(grep -c '::warning::.*has no trinetra-build' <<<"$out")"
 
 setup
 index_json "$(ts 100)"
@@ -74,7 +71,7 @@ case "$out" in *"::error::b-v1.0.0: not published"*"trinetra-release cosign b-v1
 
 setup
 index_json "$(ts 100)"
-trailers=$'x\n\ntrinetra-build: abc\ntrinetra-source: def'
+trailers=$'x\n\ntrinetra-build: abc\ntrinetra-source-v2: def'
 printf '{"body":%s}\n' "$(jq -Rs . <<<"$trailers")" >"$FAKE_STATE/a-v1.0.0.json"
 run "$(drafts a)"
 assert_eq trailer-nowarn 0 "$(grep -c 'has no trinetra-build' <<<"$out" || true)"
@@ -272,30 +269,19 @@ assert_eq sigfirst 1 "$([ -n "$sigl" ] && [ "$sigl" -lt "$jsl" ] && echo 1 || ec
 
 setup
 index_json "$(ts 100)"
-mkdir -p "$TRINETRA_DIR/keepme"
-printf '../keepme\n' >"$TRINETRA_DIR/.staged-community"
 run "$(drafts a)"
-assert_eq stagedid-rc 0 "$rc"
-assert_eq stagedid-kept 1 "$([ -d "$TRINETRA_DIR/keepme" ] && echo 1 || echo 0)"
-rm -rf "$TRINETRA_DIR/keepme" "$TRINETRA_DIR/.staged-community"
+assert_eq catalog-plugins 1 "$(count "^registry catalog .*-plugins $(cd "$here/../.." && pwd)/plugins ")"
 
 if [ -z "${REAL_TRINETRA_REGISTRY:-}" ]; then
 	echo "SKIP: real catalog (set REAL_TRINETRA_REGISTRY)"
 else
-	real=${REAL_TRINETRA_DIR:-$here/../../.trinetra}
-	[ -x "$REAL_TRINETRA_REGISTRY" ] && [ -d "$real/plugins" ] || {
-		echo "real catalog: REAL_TRINETRA_REGISTRY is not executable or REAL_TRINETRA_DIR has no plugins" >&2
+	[ -x "$REAL_TRINETRA_REGISTRY" ] || {
+		echo "real catalog: REAL_TRINETRA_REGISTRY is not executable" >&2
 		exit 1
 	}
-	real=$(cd "$real" && pwd)
-	td=$real
 	root=$(cd "$here/../.." && pwd)
-	source "$root/scripts/lib.sh"
-	stage_sources
 	rc=0
-	catout=$(cd "$root" && env -u GH_TOKEN "$REAL_TRINETRA_REGISTRY" catalog -dir capabilities -plugins "$real/plugins" -serial 1 -index-serial 1 -lifetime 720h -out "$tmp/cat.json" 2>&1) || rc=$?
-	while IFS= read -r id; do [[ $id =~ ^[a-z][a-z0-9-]*$ ]] && rm -rf "${real:?}/plugins/$id"; done <"$real/.staged-community"
-	rm -f "$real/.staged-community"
+	catout=$(cd "$root" && env -u GH_TOKEN "$REAL_TRINETRA_REGISTRY" catalog -dir capabilities -plugins "$root/plugins" -serial 1 -index-serial 1 -lifetime 720h -out "$tmp/cat.json" 2>&1) || rc=$?
 	[ "$rc" = 0 ] || echo "$catout" >&2
 	assert_eq real-catalog 0 "$rc"
 	assert_eq real-catalog-out 1 "$([ -s "$tmp/cat.json" ] && echo 1 || echo 0)"
@@ -304,8 +290,17 @@ fi
 
 setup
 index_json "$(ts 100)"
+echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source-v2: def"}' >"$FAKE_STATE/uptime-v1.0.0.json"
 run $'publish uptime-v1.0.0 uptime 1.0.0\nindex uptime-v1.0.1 uptime 1.0.1\n'
 assert_eq contracts-rc 0 "$rc"
 assert_eq contracts-undraft 1 "$(count '--draft=false')"
 assert_eq contracts-packages 3 "$(count '^registry package .*uptime-1.0.0-linux-')"
 assert_eq contracts-index-sign 1 "$(count 'registry sign .* -kind index')"
+
+setup
+index_json "$(ts 100)"
+echo '{"body":"x\n\ntrinetra-build: abc\ntrinetra-source: def"}' >"$FAKE_STATE/a-v1.0.0.json"
+run "$(drafts a)"
+assert_eq nov2-rc 1 "$rc"
+assert_eq nov2-undraft 0 "$(count '--draft=false')"
+case "$out" in *"::error::a-v1.0.0:"*"trinetra-source-v2"*) ;; *) assert_eq nov2-msg error "$out" ;; esac

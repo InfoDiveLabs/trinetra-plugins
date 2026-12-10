@@ -4,79 +4,69 @@ on:
 permissions:
   contents: read
 jobs:
-  scaffold:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-trinetra
-        with:
-          token: ${{ github.token }}
-          ref-override: ${{ vars.TRINETRA_REF_OVERRIDE }}
-      - name: Template passes check and vets against the SDK
-        run: |
-          set -euo pipefail
-          rm -rf .trinetra/plugins/_template
-          mkdir -p .trinetra/plugins
-          cp -R plugins/_template .trinetra/plugins/_template
-          (cd .trinetra && trinetra-registry check -dir plugins/_template)
-          (cd .trinetra && go vet ./plugins/_template/ && go test -count=1 ./plugins/_template/)
-      - name: Scripts parse
-        run: for f in scripts/*.sh; do bash -n "$f"; done
-      - name: Script tests
-        run: bash scripts/test/run.sh
-      - name: Workflows only use subcommands the pinned tool has
-        run: |
-          set -euo pipefail
-          known=$({ trinetra-registry 2>&1 || true; } | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p' | sort -u)
-          used=$(grep -rhoE '(^|[[:space:](])trinetra-registry[[:space:]]+[a-z][a-z-]*' .github/workflows scripts | awk '{print $NF}' | sort -u)
-          bad=$(comm -13 <(echo "$known") <(echo "$used"))
-          if [ -n "$bad" ]; then echo "workflows call unknown registry-tool commands: $bad"; exit 1; fi
-          echo "subcommands in use: $(echo $used)"
-      - name: Capabilities catalog builds
-        run: |
-          set -euo pipefail
-          root=$PWD td=$PWD/.trinetra
-          source scripts/lib.sh
-          stage_sources
-          trinetra-registry catalog -dir capabilities -plugins .trinetra/plugins -serial 1 -index-serial 1 -lifetime 720h -out "$RUNNER_TEMP/capabilities.json"
-      - name: revoked.json is a JSON array
-        run: python3 -c 'import json,sys; v=json.load(open("revoked.json")); sys.exit(0 if isinstance(v, list) else 1)'
   plugins:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        goos: [linux]
-        goarch: [amd64, arm64, arm]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-trinetra
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          token: ${{ github.token }}
-          ref-override: ${{ vars.TRINETRA_REF_OVERRIDE }}
-      - name: Check, test, build and hash changed plugins
+          go-version-file: .go-version
+          cache: false
+      - name: Check changed plugins
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GOOS: ${{ matrix.goos }}
-          ARCHES: ${{ matrix.goarch }}
         run: |
           set -euo pipefail
-          if ! git diff --quiet "$BASE_SHA"...HEAD -- capabilities scripts .github; then
-            scripts/build-all.sh "$RUNNER_TEMP/build"
-            exit 0
-          fi
-          ids=$(git diff --name-only "$BASE_SHA"...HEAD -- plugins | cut -d/ -f2 | sort -u | grep -v '^_' | grep -v '\.md$' || true)
-          if [ -z "$ids" ]; then
-            echo "no plugin changes"
-            exit 0
-          fi
-          for id in $ids; do
-            [ -d "plugins/$id" ] || continue
-            echo "== $id"
-            scripts/build-all.sh "$RUNNER_TEMP/build" "$id"
-          done
+          root=$PWD
+          source scripts/lib.sh
+          tp check --changed --base "$BASE_SHA"
+  scaffold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tool pin is a plain version
+        run: |
+          set -euo pipefail
+          f=.sdk-tool-version
+          [ -f "$f" ] && [ ! -L "$f" ] && [ "$(wc -l <"$f")" = 1 ]
+          grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$f"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Scripts parse
+        run: for f in scripts/*.sh scripts/test/*.sh; do bash -n "$f"; done
+      - name: Script tests
+        run: bash scripts/test/run.sh
+      - name: revoked.json is a JSON array
+        run: jq -e 'type == "array"' revoked.json
+      - name: revoked.json is append-only
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          base=$(mktemp)
+          git show "$BASE_SHA:revoked.json" >"$base"
+          bash scripts/check-revoked-append-only.sh "$base" revoked.json
+      - name: CODEOWNERS is current and has the fixed shape
+        run: |
+          set -euo pipefail
+          root=$PWD
+          source scripts/lib.sh
+          tp codeowners --check
+          bash scripts/check-codeowners-shape.sh
+      - name: Scaffolded plugin passes check
+        run: |
+          set -euo pipefail
+          root=$PWD
+          source scripts/lib.sh
+          tp new scratchplugin
+          tp check scratchplugin

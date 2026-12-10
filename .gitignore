@@ -1,5 +1,5 @@
-.trinetra/
 *.tgz
 *.key
 *.seed
 .DS_Store
+dist/

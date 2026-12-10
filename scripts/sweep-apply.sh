@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/sweep-apply.sh <plan-file>
-# Env:   GH_TOKEN, TRINETRA_POINTER_SIGNING_KEY, GITHUB_REPOSITORY, FORCE_INDEX (1 or empty), REINDEX_AFTER_DAYS (default 6),
-#        TRINETRA_DIR (Trinetra checkout holding the first-party plugins; default .trinetra)
+# Env:   GH_TOKEN, TRINETRA_POINTER_SIGNING_KEY, GITHUB_REPOSITORY, FORCE_INDEX (1 or empty), REINDEX_AFTER_DAYS (default 6)
 # Applies sweep-plan.sh lines: publishes co-signed drafts, verifies unindexed releases, then rebuilds and re-signs the index.
 # Plan lines and downloaded archives are untrusted. Exits 1 if any release failed; an index-step failure exits at once.
 set -euo pipefail
@@ -12,21 +11,9 @@ plan=$1
 # shellcheck source=lib.sh
 source "$root/scripts/lib.sh"
 
-td=$(cd "${TRINETRA_DIR:-$root/.trinetra}" && pwd)
 umask 077
 work=$(mktemp -d)
 cleanup() {
-	local id
-	if [ -f "$td/.staged-community" ]; then
-		while IFS= read -r id; do
-			if [[ $id =~ ^[a-z][a-z0-9-]*$ ]]; then
-				rm -rf "${td:?}/plugins/$id"
-			elif [ -n "$id" ]; then
-				echo "::warning::ignoring an invalid staged plugin id" >&2
-			fi
-		done <"$td/.staged-community"
-		rm -f "$td/.staged-community"
-	fi
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -120,10 +107,9 @@ publish_one() {
 		reason="the packages do not verify"
 		return 1
 	fi
-	if body=$(gh release view "$tag" --json body 2>/dev/null | jq -r '.body // ""' 2>/dev/null); then
-		if ! grep -q '^trinetra-build: ' <<<"$body" || ! grep -q '^trinetra-source: ' <<<"$body"; then
-			echo "::warning::$tag: the release has no trinetra-build/trinetra-source trailers and will plan as legacy"
-		fi
+	if ! body=$(gh release view "$tag" --json body 2>/dev/null | jq -r '.body // ""' 2>/dev/null) || ! grep -q '^trinetra-source-v2: ' <<<"$body"; then
+		reason="the release has no trinetra-source-v2 trailer; it was not built by this registry's flow"
+		return 1
 	fi
 	if ! gh release upload "$tag" "$pk"/*.tgz --clobber; then
 		reason="uploading the packages failed"
@@ -244,8 +230,7 @@ args=(-base-url "https://github.com/$repo/releases/download/{id}-v{version}/" -s
 [ -z "$prev" ] || args+=(-prev "$prev")
 reg index "${args[@]}" -revoked "$root/revoked.json" -out "$work/index.json"
 reg sign -key "$keyfile" -kind index -in "$work/index.json" -out "$work/index.json.sig"
-stage_sources
-reg catalog -dir "$root/capabilities" -plugins "$td/plugins" -serial "$serial" -index-serial "$serial" -lifetime 720h -out "$work/capabilities.json"
+reg catalog -dir "$root/capabilities" -plugins "$root/plugins" -serial "$serial" -index-serial "$serial" -lifetime 720h -out "$work/capabilities.json"
 reg sign -key "$keyfile" -kind capabilities -in "$work/capabilities.json" -out "$work/capabilities.json.sig"
 if [ -z "$prev" ] && ! gh release create index --title index --notes "Signed plugin index"; then
 	echo "::error::cannot create the index release; it may already exist, so the index was not replaced"

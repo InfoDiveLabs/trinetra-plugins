@@ -19,10 +19,9 @@ Plugins are signed with the same keys as Trinetra releases, so there is no separ
 
 ```
 plugins/<id>/            plugin source: plugin.json, main.go, tests, optional files/
-plugins/_template/       starting point for a new plugin
 revoked.json             list of revoked plugin versions
-scripts/build-all.sh     builds, tests and hashes plugins
-.github/workflows/       pr.yml, release.yml
+scripts/                 release and CI helpers; plugin work uses trinetra-plugin
+.github/workflows/       pr.yml, release.yml, go-latest.yml
 ```
 
 Packages are release assets named `<id>-v<version>`. The index is the `index` release (`index.json` and `index.json.sig`).
@@ -40,7 +39,7 @@ Or use **Integrations** in the web UI. See the [plugin handbook](https://github.
 
 ## Submitting a plugin
 
-1. Copy `plugins/_template` to `plugins/<id>` and implement it. Read `CONTRIBUTING.md` first.
+1. Run `trinetra-plugin new <id>` to scaffold `plugins/<id>` and implement it. Read `CONTRIBUTING.md` first.
 2. Open a pull request. CI runs `go vet`, `go test` and `go build` for linux on amd64, arm64 and arm, validates the manifest and its `host_api` range, and checks that the binaries hash. PR builds have no secrets.
 3. A maintainer reviews the code and the requested permissions.
 4. On merge to `main`, `release.yml` builds every new plugin version, writes the binary hashes into the manifest, signs it with the CI key and uploads the build to a draft release `<id>-v<version>`.

@@ -29,6 +29,7 @@ jobs:
       ref: ${{ steps.out.outputs.ref }}
       commit: ${{ steps.out.outputs.commit }}
       build_ids: ${{ steps.out.outputs.build_ids }}
+      matrix: ${{ steps.out.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,7 +56,7 @@ jobs:
           bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
           bash scripts/sweep-plan.sh "$RUNNER_TEMP/releases.json" "$(cat "$RUNNER_TEMP/index.path")" > "$RUNNER_TEMP/sweep.plan"
           {
-            echo "### Trinetra"
+            echo "### Signing tool"
             echo "ref \`$TRINETRA_REF\` commit \`$TRINETRA_COMMIT\`"
             echo "### Draft plan"
             echo '```'
@@ -70,14 +71,17 @@ jobs:
         name: Outputs
         run: |
           set -euo pipefail
-          ids=$(awk '$1 == "create" || $1 == "replace" { print $3 }' "$RUNNER_TEMP/draft.plan" | sort -u | paste -sd' ' -)
-          if [ -n "$ids" ] && ! printf '%s\n' "$ids" | grep -Eq '^[a-z0-9-]+( [a-z0-9-]+)*$'; then
-            echo "plan produced an invalid plugin id" >&2
-            exit 1
-          fi
+          ids=$(awk '$1 == "create" || $1 == "replace" { print $3 }' "$RUNNER_TEMP/draft.plan" | sort -u)
+          root=$PWD
+          source scripts/lib.sh
+          for id in $ids; do
+            [[ $id =~ $id_re ]] || { echo "plan produced an invalid plugin id" >&2; exit 1; }
+          done
+          matrix=$(printf '%s\n' $ids | jq -Rsc 'split("\n") | map(select(. != ""))')
           echo "ref=$TRINETRA_REF" >> "$GITHUB_OUTPUT"
           echo "commit=$TRINETRA_COMMIT" >> "$GITHUB_OUTPUT"
-          echo "build_ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "build_ids=$(paste -sd' ' - <<<"$ids")" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   build:
     needs: plan
     if: needs.plan.outputs.build_ids != ''
@@ -85,36 +89,40 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-trinetra
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          token: ${{ github.token }}
-          ref: ${{ needs.plan.outputs.commit }}
+          go-version-file: .go-version
+          cache: false
       - name: Build
         env:
-          BUILD_IDS: ${{ needs.plan.outputs.build_ids }}
+          PLUGIN_ID: ${{ matrix.id }}
           PLAN_REF: ${{ needs.plan.outputs.ref }}
+          PLAN_COMMIT: ${{ needs.plan.outputs.commit }}
         run: |
           set -euo pipefail
           strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
+          root=$PWD
+          source scripts/lib.sh
+          [[ $PLUGIN_ID =~ $id_re ]] || { echo "invalid plugin id" >&2; exit 1; }
           [[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
-          TRINETRA_REF="$PLAN_REF" bash scripts/desired.sh "$RUNNER_TEMP/desired"
-          KEEP_GOING=1 ARCHES="amd64 arm64 arm" bash scripts/build-all.sh "$RUNNER_TEMP/build" $BUILD_IDS || status=$?
-          for id in $BUILD_IDS; do
-            if [ -d "$RUNNER_TEMP/build/$id" ]; then
-              cp "$RUNNER_TEMP/desired/$id.json" "$RUNNER_TEMP/build/$id/build-info.json"
-            fi
-          done
-          tar -C "$RUNNER_TEMP/build" -cf builds.tar .
-          exit "${status:-0}"
+          [[ $PLAN_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "plan commit is not a 40-hex sha" >&2; exit 1; }
+          TRINETRA_REF="$PLAN_REF" TRINETRA_COMMIT="$PLAN_COMMIT" bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          mkdir "$RUNNER_TEMP/build"
+          tp check --out "$RUNNER_TEMP/build" "$PLUGIN_ID"
+          cp "$RUNNER_TEMP/desired/$PLUGIN_ID.json" "$RUNNER_TEMP/build/$PLUGIN_ID/build-info.json"
+          tar -C "$RUNNER_TEMP/build/$PLUGIN_ID" -cf "$GITHUB_WORKSPACE/build.tar" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
         with:
-          name: builds
-          path: builds.tar
+          name: build-${{ matrix.id }}
+          path: build.tar
           retention-days: 3
           if-no-files-found: ignore
   apply:
@@ -142,21 +150,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/dl"
-          gh run download "$GITHUB_RUN_ID" -n builds -D "$RUNNER_TEMP/dl"
           mkdir "$RUNNER_TEMP/build"
-          tar -xf "$RUNNER_TEMP/dl/builds.tar" -C "$RUNNER_TEMP/build"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --paginate > "$RUNNER_TEMP/jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate > "$RUNNER_TEMP/artifacts.json"
+          picked=$(bash scripts/pick-artifacts.sh "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/artifacts.json")
+          while IFS=$'\t' read -r id aid; do
+            [ -n "$id" ] || continue
+            mkdir -p "$RUNNER_TEMP/dl"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/dl/$id.zip" &&
+              mkdir "$RUNNER_TEMP/dl/$id" &&
+              unzip -q "$RUNNER_TEMP/dl/$id.zip" -d "$RUNNER_TEMP/dl/$id" &&
+              [ -f "$RUNNER_TEMP/dl/$id/build.tar" ] && [ ! -L "$RUNNER_TEMP/dl/$id/build.tar" ] &&
+              mkdir "$RUNNER_TEMP/build/$id" &&
+              tar -xf "$RUNNER_TEMP/dl/$id/build.tar" -C "$RUNNER_TEMP/build/$id"; then
+              continue
+            fi
+            echo "::warning::$id: the build artifact is missing or malformed; skipping"
+            rm -rf "${RUNNER_TEMP:?}/build/$id"
+          done <<<"$picked"
       - name: Prepare
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN_REF: ${{ needs.plan.outputs.ref }}
+          PLAN_COMMIT: ${{ needs.plan.outputs.commit }}
         run: |
           set -euo pipefail
           strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
           [[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
+          [[ $PLAN_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "plan commit is not a 40-hex sha" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/build"
-          TRINETRA_REF="$PLAN_REF" bash scripts/desired.sh "$RUNNER_TEMP/desired"
+          TRINETRA_REF="$PLAN_REF" TRINETRA_COMMIT="$PLAN_COMMIT" env -u GH_TOKEN bash scripts/desired.sh "$RUNNER_TEMP/desired"
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
           bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
       - name: Apply drafts

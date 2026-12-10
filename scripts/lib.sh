@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Usage: source scripts/lib.sh   (expects root and td to be set)
+# Usage: source scripts/lib.sh   (expects root to be set)
 # Helpers shared by the build scripts.
 
+id_re='^[a-z][a-z0-9-]{1,31}$'
+pin_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 version_re='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?'
 
-community_ids() {
+plugin_ids() {
 	local d id
 	for d in "$root"/plugins/*/; do
 		id=$(basename "$d")
@@ -14,36 +16,31 @@ community_ids() {
 	return 0
 }
 
-stage_sources() {
-	local id
-	mkdir -p "$td/plugins"
-	touch "$td/.staged-community"
-	while IFS= read -r id; do
-		if [[ $id =~ ^[a-z][a-z0-9-]*$ ]]; then
-			rm -rf "${td:?}/plugins/$id"
-		elif [ -n "$id" ]; then
-			echo "ignoring an invalid staged plugin id" >&2
+sdk_pin() {
+	local f="$root/.sdk-tool-version" raw
+	if [ -f "$f" ] && [ ! -L "$f" ]; then
+		raw=$(head -c 65 "$f"; printf x)
+		raw=${raw%x}
+		if [[ $raw == *$'\n' ]]; then
+			raw=${raw%$'\n'}
+			if [[ $raw =~ $pin_re ]]; then
+				printf '%s\n' "$raw"
+				return 0
+			fi
 		fi
-	done <"$td/.staged-community"
-	: >"$td/.staged-community"
-	for id in $(community_ids); do
-		if [ -e "$td/plugins/$id" ]; then
-			echo "$id: a registry plugin may not use the id of a first-party plugin" >&2
-			return 1
-		fi
-		cp -R "$root/plugins/$id" "$td/plugins/$id"
-		echo "$id" >>"$td/.staged-community"
-	done
+	fi
+	echo ".sdk-tool-version is not a vX.Y.Z version" >&2
+	return 1
 }
 
-all_ids() {
-	local d id
-	for d in "$td"/plugins/*/; do
-		id=$(basename "$d")
-		case "$id" in _*) continue ;; esac
-		[ -f "$d/plugin.json" ] && echo "$id"
-	done
-	return 0
+tp() {
+	local pin
+	if [ -n "${TRINETRA_PLUGIN_BIN:-}" ]; then
+		"$TRINETRA_PLUGIN_BIN" "$@"
+		return
+	fi
+	pin=$(sdk_pin) || return 1
+	go run "github.com/InfoDiveLabs/trinetra/sdk/cmd/trinetra-plugin@$pin" "$@"
 }
 
 manifest_version() {
