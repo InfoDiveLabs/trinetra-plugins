@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 trap 'rc=$?; rm -rf "$tmp"; exit $rc' EXIT
 pick=$here/../pick-artifacts.sh
 
-job() { printf '{"name":"%s","conclusion":"%s","started_at":"2026-01-01T09:00:00Z","completed_at":"%s","steps":[{"name":"x"}]}' "$1" "$2" "$3"; }
+job() { printf '{"name":"%s","conclusion":"%s","run_attempt":1,"started_at":"2026-01-01T09:00:00Z","completed_at":"%s","steps":[{"name":"x"}]}' "$1" "$2" "$3"; }
 tjob() { printf '{"name":"test (%s)","conclusion":"%s","started_at":"%s","completed_at":"2026-01-01T12:00:00Z"}' "$1" "$2" "${3:-2026-01-01T11:00:00Z}"; }
 art() { printf '{"id":%s,"name":"%s","created_at":"%s","workflow_run":{"x":1}}' "$3" "$1" "$2"; }
 
@@ -38,15 +38,15 @@ rc=0
 bash "$pick" "$tmp/nope.json" "$tmp/arts.json" 2>/dev/null || rc=$?
 assert_eq missing-fails 1 "$([ "$rc" != 0 ] && echo 1)"
 
-jq -nc '{jobs:([range(60)|{name:("build (p"+tostring+")"),conclusion:"success",started_at:"2026-01-01T09:00:00Z",completed_at:"2026-01-01T10:00:00Z",steps:[range(30)|{name:"s"}]}] + [range(60)|{name:("test (p"+tostring+")"),conclusion:"success",started_at:"2026-01-01T10:00:00Z",completed_at:"2026-01-01T11:00:00Z"}])}' >"$tmp/bigjobs.json"
+jq -nc '{jobs:([range(60)|{name:("build (p"+tostring+")"),conclusion:"success",run_attempt:1,started_at:"2026-01-01T09:00:00Z",completed_at:"2026-01-01T10:00:00Z",steps:[range(30)|{name:"s"}]}] + [range(60)|{name:("test (p"+tostring+")"),conclusion:"success",started_at:"2026-01-01T10:00:00Z",completed_at:"2026-01-01T11:00:00Z"}])}' >"$tmp/bigjobs.json"
 jq -nc '{artifacts:[range(60)|{id:.,name:("build-p"+tostring),created_at:"2026-01-01T09:30:00Z",workflow_run:{x:"y"}}]}' >"$tmp/bigarts.json"
 assert_eq big 60 "$(bash "$pick" "$tmp/bigjobs.json" "$tmp/bigarts.json" 2>/dev/null | wc -l | tr -d ' ')"
 
 jq -nc '{artifacts:[{id:"12x",name:"build-ok",created_at:"2026-01-01T09:30:00Z"}]}' >"$tmp/badid.json"
-jq -nc '{jobs:[{name:"build (ok)",conclusion:"success",started_at:"2026-01-01T09:00:00Z",completed_at:"2026-01-01T10:00:00Z"},{name:"test (ok)",conclusion:"success",started_at:"2026-01-01T10:00:00Z",completed_at:"2026-01-01T11:00:00Z"}]}' >"$tmp/okjob.json"
+jq -nc '{jobs:[{name:"build (ok)",conclusion:"success",run_attempt:1,started_at:"2026-01-01T09:00:00Z",completed_at:"2026-01-01T10:00:00Z"},{name:"test (ok)",conclusion:"success",started_at:"2026-01-01T10:00:00Z",completed_at:"2026-01-01T11:00:00Z"}]}' >"$tmp/okjob.json"
 assert_eq badid '' "$(bash "$pick" "$tmp/okjob.json" "$tmp/badid.json" 2>/dev/null)"
 
-bjob='{"name":"build (tst)","conclusion":"success","started_at":"2026-01-01T09:00:00Z","completed_at":"2026-01-01T10:00:00Z"}'
+bjob='{"name":"build (tst)","conclusion":"success","run_attempt":1,"started_at":"2026-01-01T09:00:00Z","completed_at":"2026-01-01T10:00:00Z"}'
 jq -nc '{artifacts:[{id:7,name:"build-tst",created_at:"2026-01-01T09:30:00Z"}]}' >"$tmp/tart.json"
 tcase() {
 	echo "{\"jobs\":[$bjob${1:+,$1}]}" >"$tmp/tjobs.json"
@@ -65,3 +65,11 @@ assert_eq test-nostart '' "$(tcase "$(tjob tst success | jq -c '.started_at = nu
 assert_eq test-equal "tst	7" "$(tcase "$(tjob tst success 2026-01-01T10:00:00Z)")"
 assert_eq test-ok "tst	7" "$(tcase "$(tjob tst success)")"
 assert_eq test-ok-nowarn 0 "$(grep -c . "$tmp/terr" || true)"
+
+for att in 2 '"1"' null; do
+	bjob=$(jq -c --argjson a "$att" '.run_attempt = $a' <<<"$bjob")
+	assert_eq "attempt-$att" '' "$(tcase "$(tjob tst success)")"
+	assert_eq "attempt-$att-warn" 1 "$(grep -c "^::warning::tst: its build job is not from the run's first attempt; skipping$" "$tmp/terr")"
+done
+bjob=$(jq -c 'del(.run_attempt)' <<<"$bjob")
+assert_eq attempt-missing '' "$(tcase "$(tjob tst success)")"

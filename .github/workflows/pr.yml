@@ -30,7 +30,8 @@ jobs:
           while IFS= read -r id || [ -n "$id" ]; do
             [[ $id =~ $id_re ]] || { echo "list produced an invalid plugin id" >&2; exit 1; }
           done < "$RUNNER_TEMP/ids"
-          echo "ids=$(jq -Rsc 'split("\n") | map(select(. != ""))' "$RUNNER_TEMP/ids")" >> "$GITHUB_OUTPUT"
+          ids=$(jq -Rsc 'split("\n") | map(select(. != ""))' "$RUNNER_TEMP/ids")
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
   check:
     name: check (${{ matrix.id }})
     needs: list

@@ -2,7 +2,7 @@
 # Usage: scripts/pick-artifacts.sh <jobs.json> <artifacts.json>
 # Inputs are gh api --paginate output for a run's jobs and artifacts.
 # Prints "<id><TAB><artifact id>" for each build-<id> artifact whose job "build (<id>)" succeeded and which was created no later than the job completed,
-# when job "test (<id>)" also succeeded and started no earlier than "build (<id>)" completed.
+# when "build (<id>)" ran in the run's first attempt and job "test (<id>)" succeeded and started no earlier than "build (<id>)" completed.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,7 +15,7 @@ arts=$2
 pj=$(mktemp)
 pa=$(mktemp)
 trap 'rm -f "$pj" "$pa"' EXIT
-jq -s '[.[].jobs[]? | {name, conclusion, started_at, completed_at}]' "$jobs" >"$pj"
+jq -s '[.[].jobs[]? | {name, conclusion, run_attempt, started_at, completed_at}]' "$jobs" >"$pj"
 jq -s '[.[].artifacts[]? | {name, id, created_at}]' "$arts" >"$pa"
 rows=$(jq -r --slurpfile j "$pj" '
 	($j[0] | map({key: .name, value: .}) | from_entries) as $jobs
@@ -26,6 +26,7 @@ rows=$(jq -r --slurpfile j "$pj" '
 	| $jobs["test (" + ($n | ltrimstr("build-")) + ")"] as $test
 	| [$n,
 	   ($job.conclusion // "-"),
+	   (if $job != null and $job.run_attempt == 1 then "first" else "-" end),
 	   (if $test != null and $test.conclusion == "success" and ($test.started_at // "") != ""
 	      and ($job.completed_at // "") != "" and $test.started_at >= $job.completed_at
 	    then "ok" else "-" end),
@@ -35,13 +36,15 @@ rows=$(jq -r --slurpfile j "$pj" '
 	| @tsv
 ' "$pa")
 
-while IFS=$'\t' read -r name concl tested n aid; do
+while IFS=$'\t' read -r name concl attempt tested n aid; do
 	[ -n "$name" ] || continue
 	id=${name#build-}
 	if [ "$id" = "$name" ] || ! [[ $id =~ $id_re ]]; then
 		echo "::warning::ignoring an unexpected artifact" >&2
 	elif [ "$concl" != success ]; then
 		echo "::warning::$id: its build job did not succeed; skipping" >&2
+	elif [ "$attempt" != first ]; then
+		echo "::warning::$id: its build job is not from the run's first attempt; skipping" >&2
 	elif [ "$tested" != ok ]; then
 		echo "::warning::$id: its test job did not succeed; skipping" >&2
 	elif [ "$n" != 1 ]; then

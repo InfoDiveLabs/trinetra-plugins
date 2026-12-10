@@ -72,7 +72,7 @@ One `release.yml` run does everything that is due. A run starts on every merge t
 4. That run packages each architecture of every co-signed draft, refuses any whose two signatures do not verify against the release keys, publishes the releases, and signs a new `index.json` and `capabilities.json` with the pointer key.
 5. Check it: `gh release view index` shows a fresh `index.json`, and a host running a release build lists the version as verified with `trinetra plugin catalog`.
 
-Every run is safe to repeat, cancel or run twice. If a run is lost or fails, start another. Never use "Re-run failed jobs" on a `release` run: it would run a `build` job again while plugin code runs in `test`.
+Every run is safe to repeat, cancel or run twice. If a run is lost or fails, start another. Never use "Re-run all jobs" or "Re-run failed jobs" on a `release` run. A re-run opens new `build` windows, and a runtime token that plugin code took in the first attempt's `test` jobs may still be valid then, so it could plant a build. `apply` therefore drafts only from a run's first attempt: on a re-run it skips unpacking and drafting and prints a notice to start a new run.
 
 ```
 gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins
@@ -85,7 +85,7 @@ To see what a run would do without writing anything, run it with `dry_run` set: 
 - `plan` has no signing keys. It reads every `plugins/*/plugin.json` in the pushed commit, lists all registry releases, and prints the draft plan and the sweep plan to the job summary. It also resolves the Trinetra release the signing tool comes from (see below).
 - `build` has a read-only token and no environment. It runs no plugin code: `trinetra-plugin check --build-only --out` for each plugin the plan names, at the version in `.sdk-tool-version`, builds the binaries from a pristine copy and runs no tests, no vet and no embedded-manifest run. Each plugin is built in its own job and uploads one artifact.
 - `test` starts after every `build` job has finished. It is the only job that runs plugin code: the full `trinetra-plugin check <id>`, with a read-only token, and it uploads nothing.
-- `apply` takes a build only when its `build (<id>)` job succeeded, the artifact was created inside that job's run window, and `test (<id>)` succeeded and started after the build finished. If any `test` job did not succeed, it drafts nothing in that run.
+- `apply` takes a build only when its `build (<id>)` job succeeded, the artifact was created inside that job's run window, and `test (<id>)` succeeded and started after the build finished. If any `test` job did not succeed, it drafts nothing in that run. If a plugin's tests fail only on `main`, revert that plugin's change in a pull request so the other plugins draft again.
 - `apply` runs in the `registry` environment. The drafts step holds the CI key, and the sweep step holds the pointer key. It still builds `trinetra-registry` (sign, package, index, catalog) from the latest co-signed Trinetra release, so the code that holds the keys keeps the provenance of a Trinetra release.
 - The sweep re-signs the index when there are new packages, when the run did not come from the daily schedule (push or dispatch, so revocations and catalog changes ship at once), or when the current index is more than 6 days old. `FORCE_INDEX` is set to `1` on every non-scheduled run. The index lifetime stays 21 days.
 

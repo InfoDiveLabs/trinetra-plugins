@@ -171,8 +171,11 @@ jobs:
         with:
           token: ${{ github.token }}
           ref: ${{ needs.plan.outputs.commit }}
+      - name: Re-runs draft nothing
+        if: ${{ github.run_attempt != '1' }}
+        run: echo "::notice::This is attempt $GITHUB_RUN_ATTEMPT; drafts come only from a run's first attempt. Start a new run with gh workflow run release.yml."
       - name: Unpack builds
-        if: ${{ needs.build.result != 'skipped' }}
+        if: ${{ github.run_attempt == '1' && needs.build.result != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -211,7 +214,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
           bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
       - name: Apply drafts
-        if: ${{ !cancelled() && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.plan.outputs.build_ids == '')) }}
+        if: ${{ !cancelled() && github.run_attempt == '1' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.plan.outputs.build_ids == '')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           TRINETRA_CI_SIGNING_KEY: ${{ secrets.TRINETRA_CI_SIGNING_KEY }}
