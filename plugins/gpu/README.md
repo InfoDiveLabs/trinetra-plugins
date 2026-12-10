@@ -52,7 +52,7 @@ A value a card does not report is not published.
 ## Build
 
 ```
-make plugins PLUGINS=gpu
+trinetra-plugin build plugins/gpu   # host platform, into plugins/gpu/dist/gpu
 ```
 
 ## Permissions

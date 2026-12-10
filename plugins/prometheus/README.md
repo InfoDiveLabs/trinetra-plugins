@@ -33,7 +33,7 @@ scrape_configs:
 
 Download `grafana-dashboard.json` from the plugin's card and import it in Grafana.
 
-This plugin is the worked example in [docs/plugins/authoring.md](../../docs/plugins/authoring.md).
+This plugin is the worked example in [docs/authoring.md](../../docs/authoring.md).
 
 ## Permissions
 

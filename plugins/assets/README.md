@@ -39,7 +39,7 @@ The Assets page has a table of all items joined with the fleet (state and versio
 ## Build
 
 ```
-make plugins PLUGINS=assets
+trinetra-plugin build plugins/assets   # host platform, into plugins/assets/dist/assets
 ```
 
 ## Permissions

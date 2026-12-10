@@ -57,8 +57,8 @@ The Proxmox page shows notes (errors and limits), node status with CPU, memory a
 ## Build
 
 ```
-make plugins PLUGINS=proxmox
-PLUGIN_MATRIX=1 make plugins PLUGINS=proxmox
+trinetra-plugin build plugins/proxmox   # host platform, into plugins/proxmox/dist/proxmox
+trinetra-plugin build --matrix plugins/proxmox   # linux amd64/arm64/arm
 ```
 
 ## Permissions

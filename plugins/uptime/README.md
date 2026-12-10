@@ -75,8 +75,8 @@ On a fleet master the Uptime page gets a **By location** table: one row per chec
 ## Build
 
 ```
-make plugins PLUGINS=uptime   # host platform, into dist/plugins/uptime
-PLUGIN_MATRIX=1 make plugins PLUGINS=uptime   # linux amd64/arm64/arm
+trinetra-plugin build plugins/uptime   # host platform, into plugins/uptime/dist/uptime
+trinetra-plugin build --matrix plugins/uptime   # linux amd64/arm64/arm
 ```
 
 ## Permissions
