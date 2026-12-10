@@ -101,3 +101,49 @@ assert_eq rel-apply-picks 1 "$(grep -c '^ *picked=$(bash scripts/pick-artifacts.
 assert_eq rel-unpack-gated 1 "$(has "$apply" "        if: \${{ github.run_attempt == '1' && needs.build.result != 'skipped' }}")"
 assert_eq rel-drafts-gated 1 "$(has "$apply" "        if: \${{ !cancelled() && github.run_attempt == '1' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.plan.outputs.build_ids == '')) }}")"
 assert_eq rel-rerun-notice 1 "$(has "$apply" "        if: \${{ github.run_attempt != '1' }}")"
+
+perms() {
+	awk -v j="  $2:" '
+		$0 == j { f = 1; next }
+		f && /^  [A-Za-z0-9_-]+:/ { exit }
+		f && p { if ($0 ~ /^      /) { print; next } p = 0 }
+		f && /^    permissions:/ { print; if ($0 ~ /^    permissions: *$/) p = 1 }
+	' "$1" | paste -sd'|' -
+}
+top_perms() { awk '/^permissions:/ { print; p = ($0 ~ /^permissions: *$/); next } p && /^  / { print; next } { p = 0 }' "$1" | paste -sd'|' -; }
+assert_eq pr-top-perms 'permissions:|  contents: read' "$(top_perms "$pr")"
+for j in list check plugins scaffold; do assert_eq "pr-$j-perms" '' "$(perms "$pr" "$j")"; done
+assert_eq golatest-top-perms 'permissions:|  contents: read' "$(top_perms "$golatest")"
+assert_eq golatest-job-perms '' "$(perms "$golatest" go-latest)"
+assert_eq rel-top-perms 'permissions: {}' "$(top_perms "$rel")"
+assert_eq rel-plan-perms '    permissions:|      contents: write' "$(perms "$rel" plan)"
+assert_eq rel-build-perms '    permissions:|      contents: read' "$(perms "$rel" build)"
+assert_eq rel-test-perms '    permissions:|      contents: read' "$(perms "$rel" test)"
+assert_eq rel-apply-perms '    permissions:|      contents: write|      actions: read' "$(perms "$rel" apply)"
+assert_eq rel-jobs 'plan build test apply' "$(awk '/^jobs:$/ { f = 1; next } f && /^  [A-Za-z0-9_-]+:/' "$rel" | sed 's/:.*//' | tr -d ' ' | paste -sd' ' -)"
+
+build_job=$(job "$rel" build)
+cat >"$tmp/build.want" <<'EOF'
+set -euo pipefail
+strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z]+\.(0|[1-9][0-9]*))?$'
+root=$PWD
+source scripts/lib.sh
+[[ $PLUGIN_ID =~ $id_re ]] || { echo "invalid plugin id" >&2; exit 1; }
+[[ $PLAN_REF =~ $strict ]] || { echo "plan ref is not a Trinetra tag" >&2; exit 1; }
+[[ $PLAN_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "plan commit is not a 40-hex sha" >&2; exit 1; }
+TRINETRA_REF="$PLAN_REF" TRINETRA_COMMIT="$PLAN_COMMIT" bash scripts/desired.sh "$RUNNER_TEMP/desired"
+mkdir "$RUNNER_TEMP/build"
+build_plugin "$PLUGIN_ID" "$RUNNER_TEMP/desired" "$RUNNER_TEMP/build"
+tar -C "$RUNNER_TEMP/build/$PLUGIN_ID" -cf "$GITHUB_WORKSPACE/build.tar" .
+EOF
+assert_eq rel-build-runs 1 "$(grep -c 'run:' <<<"$build_job")"
+assert_eq rel-build-body "$(cat "$tmp/build.want")" "$(awk '/^        run: \|$/ { f = 1; next } f && /^          / { sub(/^          /, ""); print; next } { f = 0 }' <<<"$build_job")"
+assert_eq rel-build-no-go-tp 0 "$(grep -cE '(^|[^A-Za-z0-9_.-])(go|tp)( |$)' <<<"$build_job" || true)"
+
+assert_eq pr-on 'on:|  pull_request:' "$(awk '/^on:/ { f = 1; print; next } f && /^[^ ]/ { exit } f' "$pr" | paste -sd'|' -)"
+for f in "${all[@]}"; do
+	n=$(basename "$f")
+	assert_eq "$n-no-write-all" 0 "$(count 'write-all|read-all' "$f")"
+	assert_eq "$n-no-overwrite" 0 "$(grep -E '^ *overwrite:' "$f" | grep -cvE '^ *overwrite: *false *$' || true)"
+	assert_eq "$n-no-set-plus-e" 0 "$(runs "$f" | grep -cE 'set +\+[A-Za-z]*e|set +\+o +errexit' || true)"
+done
