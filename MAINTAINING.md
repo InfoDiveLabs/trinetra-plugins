@@ -31,7 +31,7 @@ Repository settings, done once:
   - `TRINETRA_CI_SIGNING_KEY`: the release CI key's seed (the same value as the Trinetra repo's `release` environment).
   - `TRINETRA_POINTER_SIGNING_KEY`: the release pointer key's seed (the same value as the Trinetra repo's `channels` environment).
 - Branch protection on `main`: pull requests required, `pr` checks required.
-- CODEOWNERS enforcement on `main` ("Require review from Code Owners"), so each plugin's maintainers review its changes.
+- CODEOWNERS enforcement on `main` ("Require review from Code Owners") is not on yet: with a single maintainer it would block every merge. Turn it on when a second maintainer joins, so each plugin's maintainers review its changes.
 - Private vulnerability reporting on, so the `security_contact` URL in `meta.json` works.
 - Recommended, in the Trinetra repository: a tag ruleset that restricts creating, moving and deleting `v*` tags to maintainers. The `apply` job builds its signing tool from the latest published Trinetra release, so this closes the gap at its source.
 
@@ -43,6 +43,7 @@ Maintainer machine:
   git -C ~/src/trinetra checkout <tag>
   go install ./cmd/trinetra-release      # run inside ~/src/trinetra
   ```
+  The co-sign display described in step 3 of "Publishing a version" needs a `trinetra-release` built at or after the Trinetra release that contains it. An older build shows less: until you have one, download `build-info.json` from the draft and check it against the `trinetra-build:` trailer by hand (`sha256sum build-info.json`).
 - The passphrase-encrypted maintainer key. Pass it with `--key FILE` to `trinetra-release cosign`.
 
 ## Reviewing a plugin pull request
@@ -60,11 +61,11 @@ Maintainer machine:
 
 ## Publishing a version
 
-One `release.yml` run does everything that is due. You start it by merging or releasing, and again by co-signing.
+One `release.yml` run does everything that is due. A run starts on every merge to `main`, once a day on a schedule, and on dispatch (co-signing dispatches one). A Trinetra release no longer starts a run; the next daily or dispatched run picks it up.
 
 1. Merge the pull request that raises the version. The push to `main` starts `release.yml`. First-party and community plugins are the same here.
 2. `release.yml` builds each plugin version that has no release yet, signs its `plugin.json` with the CI key and uploads a **draft** release `<id>-v<version>`. See "Draft states" for what it does with existing releases.
-3. Run `trinetra-release cosign`. With no target it lists every pending draft, here and in the Trinetra repo. Pick `a` for all, or choose items. For each one it downloads the draft build and shows the id, version, publisher, permissions and every binary's sha256, plus the Trinetra tag and commit (now those of the signing tool, not of the plugin source) and the Go version that CI reports. It verifies the CI signature, asks `Co-sign <target>? [y/N]`, then asks for the key's passphrase and signs `plugin.json`. Check what is shown against what you reviewed. The prompt shows no code: for a version you did not review yourself, read its merged diff first (see [What a code owner may approve](#what-a-code-owner-may-approve)). If anything differs, answer `n`: do not sign.
+3. Run `trinetra-release cosign`. With no target it lists every pending draft, here and in the Trinetra repo. Pick `a` for all, or choose items. For each one it downloads the draft build and shows the id, version, publisher, permissions and every binary's sha256. It then shows the build-info that CI reports (unsigned): the SDK version, the Go version and the origin (first-party or community), plus the Trinetra tag and commit of the signing tool, not of the plugin source. It checks the release's `build-info.json` against the `trinetra-build:` trailer in the release notes and prints the result. It verifies the CI signature, asks `Co-sign <target>? [y/N]`, then asks for the key's passphrase and signs `plugin.json`. If `build-info.json` is missing or unreadable, its id or version differs from the draft, or the trailer is missing, appears more than once or does not match, a `y` is not enough: you must type `<id>@<version>`, and in passphrase-file mode (`TRINETRA_MAINT_PASSPHRASE_FILE` set) the co-sign is refused. Check what is shown against what you reviewed. The prompt shows no code: for a version you did not review yourself, read its merged diff first (see [What a code owner may approve](#what-a-code-owner-may-approve)). If anything differs, answer `n`: do not sign.
    - It uploads `plugin.json.maint.sig` for each confirmed item, then starts `release.yml` once, after the last item. It refuses a release that is not a draft or already carries a maintainer signature.
    - Ctrl-C abandons the current item and still starts the workflow, so signatures already uploaded are published.
    - A single target works too: `trinetra-release cosign <id>-v<version> --key ~/path/to/maint.key`.
