@@ -14,7 +14,7 @@ trinetra-plugin codeowners             # add the plugin to .github/CODEOWNERS
 cd plugins/diskwatch
 trinetra-plugin test                   # vet and unit tests against the fake host
 sudo env "PATH=$PATH" trinetra-plugin run --watch     # live on a local daemon, in dev mode
-trinetra-plugin check --base origin/main              # exactly the pull request check
+trinetra-plugin check --base origin/main              # the plugin check the pull request runs
 ```
 
 Then push and open a pull request.

@@ -32,7 +32,7 @@ Repository settings, done once:
   - `TRINETRA_POINTER_SIGNING_KEY`: the release pointer key's seed (the same value as the Trinetra repo's `channels` environment).
 - Branch protection on `main`: pull requests required, `pr` checks required.
 - CODEOWNERS enforcement on `main` ("Require review from Code Owners"), so each plugin's maintainers review its changes.
-- Private vulnerability reporting on, so the `security_contact` URL in first-party `meta.json` works.
+- Private vulnerability reporting on, so the `security_contact` URL in `meta.json` works.
 - Recommended, in the Trinetra repository: a tag ruleset that restricts creating, moving and deleting `v*` tags to maintainers. The `apply` job builds its signing tool from the latest published Trinetra release, so this closes the gap at its source.
 
 Maintainer machine:
@@ -64,7 +64,7 @@ One `release.yml` run does everything that is due. You start it by merging or re
 
 1. Merge the pull request that raises the version. The push to `main` starts `release.yml`. First-party and community plugins are the same here.
 2. `release.yml` builds each plugin version that has no release yet, signs its `plugin.json` with the CI key and uploads a **draft** release `<id>-v<version>`. See "Draft states" for what it does with existing releases.
-3. Run `trinetra-release cosign`. With no target it lists every pending draft, here and in the Trinetra repo. Pick `a` for all, or choose items. For each one it downloads the draft build and shows the id, version, publisher, permissions and every binary's sha256, plus the Trinetra tag and commit (now those of the signing tool, not of the plugin source) and the Go version that CI reports. It verifies the CI signature, asks `Co-sign <target>? [y/N]`, then asks for the key's passphrase and signs `plugin.json`. Check what is shown against what you reviewed. If anything differs, answer `n`: do not sign.
+3. Run `trinetra-release cosign`. With no target it lists every pending draft, here and in the Trinetra repo. Pick `a` for all, or choose items. For each one it downloads the draft build and shows the id, version, publisher, permissions and every binary's sha256, plus the Trinetra tag and commit (now those of the signing tool, not of the plugin source) and the Go version that CI reports. It verifies the CI signature, asks `Co-sign <target>? [y/N]`, then asks for the key's passphrase and signs `plugin.json`. Check what is shown against what you reviewed. The prompt shows no code: for a version you did not review yourself, read its merged diff first (see [What a code owner may approve](#what-a-code-owner-may-approve)). If anything differs, answer `n`: do not sign.
    - It uploads `plugin.json.maint.sig` for each confirmed item, then starts `release.yml` once, after the last item. It refuses a release that is not a draft or already carries a maintainer signature.
    - Ctrl-C abandons the current item and still starts the workflow, so signatures already uploaded are published.
    - A single target works too: `trinetra-release cosign <id>-v<version> --key ~/path/to/maint.key`.
@@ -113,9 +113,16 @@ Every plugin directory has a `meta.json`:
 - `origin` is `first-party` or `community`. `check` requires `origin: first-party` if and only if `publisher` in `plugin.json` is `InfoDiveLabs`. The publisher is inside the signed manifest and is what an operator sees at install, so the two marks cannot disagree. Nobody else may publish as `InfoDiveLabs`.
 - `maintainers` are the GitHub logins that review changes to the plugin. `.github/CODEOWNERS` is generated from all `meta.json` files with `trinetra-plugin codeowners`, and `pr.yml` fails when it is stale.
 - Core maintainers own `plugins/*/meta.json`, `capabilities/`, `.github/`, `scripts/`, `revoked.json`, `.go-version` and `.sdk-tool-version`, so nobody can make themselves an owner or mark a plugin first-party without them.
-- `meta.json` is not packaged, not part of the source digest and not signed. It decides who reviews, nothing a host trusts. `build-info.json` records `origin` for the co-sign prompt.
+- `meta.json` is not packaged, not part of the source digest and not signed. It decides who reviews, nothing a host trusts. `build-info.json` records `origin`.
 
 Everything else is the same for both origins: layout, commands, checks, build, draft, co-sign and publish. First-party plugins are developed here, by pull request, like any other.
+
+## What a code owner may approve
+
+- A plugin's maintainers (its CODEOWNERS line) may approve changes inside `plugins/<id>/`, except `meta.json`.
+- `meta.json`, `capabilities/`, `.github/`, `scripts/`, `revoked.json`, `.go-version` and `.sdk-tool-version` need a core maintainer's approval.
+- A CODEOWNERS line counts only for people with write access to the repository. Until an outside author has it, core maintainers review their changes.
+- The co-sign is the core gate. The co-sign prompt shows the id, version, publisher, permissions and hashes, not code. Before co-signing a version you did not review, read its merged diff.
 
 ## Limits of the check
 

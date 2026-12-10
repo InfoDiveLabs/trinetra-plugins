@@ -17,7 +17,7 @@ git clone https://github.com/<you>/trinetra-plugins && cd trinetra-plugins     #
 trinetra-plugin version
 ```
 
-The registry pins the CLI version it runs in `.sdk-tool-version`. Inside the checkout, an installed `trinetra-plugin` of another version runs the pinned one for you (through `go run`), so you always get the rules CI applies.
+The registry pins the CLI version it runs in `.sdk-tool-version`. Inside the checkout, an installed `trinetra-plugin` of another version installs and runs the pinned one for you, so you always get the rules CI applies. This holds for `check`, `test`, `build`, `run`, `package`, `fmt` and `bump`.
 
 The CLI must be on your `PATH`; `go install` puts it in `$(go env GOPATH)/bin`.
 
@@ -40,7 +40,7 @@ plugins/diskwatch/
   README.md          what the plugin does, with a generated permissions block
 ```
 
-`--publisher` fills `publisher` in `plugin.json`, and `--maintainer` fills `maintainers` in `meta.json`. Use your GitHub login: maintainers review later changes to the plugin. Then add your plugin to the generated `.github/CODEOWNERS` (this works from anywhere in the checkout):
+`--publisher` fills `publisher` in `plugin.json`, and `--maintainer` fills `maintainers` in `meta.json`. Use your GitHub login: maintainers review later changes to the plugin. A CODEOWNERS line counts only for people with write access to this repository; until you have it, core maintainers review your changes. Then add your plugin to the generated `.github/CODEOWNERS` (this works from anywhere in the checkout):
 
 ```
 trinetra-plugin codeowners
@@ -118,7 +118,7 @@ The import path is `github.com/InfoDiveLabs/trinetra/sdk/pluginsdk`. Returning t
 
 The plugin embeds its own `plugin.json`, and the SDK takes the id, version and `host_api` from it, so they are declared once. There are no `Version` or `HostAPI` options. At Hello the host compares them with the installed manifest and refuses the plugin on a mismatch, naming the field. Every other call is refused until Hello has succeeded. A plugin built with an older SDK sends no identity and is refused with "rebuild with pluginsdk from this release or newer".
 
-`<binary> manifest` prints the embedded manifest (its identity form: no `binaries`, no signatures) and exits. `check` builds your binary and compares that output with `plugin.json` (`embedded`), so a binary cannot carry a different identity than the one that was reviewed.
+`<binary> manifest` prints the embedded manifest (its identity form: no `binaries`, no signatures) and exits. `check` builds your binary and compares that output with `plugin.json` (`embedded`), so a mismatch is caught before review.
 
 ### What the SDK gives you
 
@@ -264,19 +264,22 @@ The environment a plugin process receives is `TRINETRA_PLUGIN_ID`, `TRINETRA_PLU
 trinetra-plugin check --base origin/main
 ```
 
-This is exactly the check the pull request runs. Fetch first (`git fetch origin`) so `origin/main` is current. Without `--base` it runs everything except the version bump rule. Output is one line per finding, `<id>: <rule>: <message>`, and the exit code is 1 when there is any. Warnings count as errors.
+This is the plugin check the pull request runs. The pull request also checks that `.github/CODEOWNERS` is current (`codeowners --check`) and runs the handbook check. Fetch first (`git fetch origin`) so `origin/main` is current. Without `--base` it runs everything except the version bump rule. Output is one line per finding, `<id>: <rule>: <message>`, and the exit code is 1 when there is any. Warnings count as errors.
 
 `check` runs, in order:
 
 1. **Module.** `go.mod` has the module path `github.com/InfoDiveLabs/trinetra-plugins/plugins/<id>`, `go` equal to `.go-version`, and one `require`: the SDK at a tagged `vX.Y.Z`. No `replace`, `exclude`, `tool` or `toolchain` lines, no vendor directory, no nested module, and `go.sum` is tidy. (`module-*`, `sdk-version`)
-2. **Manifest.** Strict decode, id equal to the directory name, `host_api` rules, and the embedded manifest equal to `plugin.json`. (`manifest`, `id`, `semver`, `host-api`, `embedded`)
+2. **Manifest.** Strict decode, id equal to the directory name, `host_api` rules. (`manifest`, `id`, `semver`, `host-api`)
 3. **Registry lint.** The source lint and the registry rules in the table below.
 4. **Capabilities.** Provided and required contracts against the registry's `capabilities/`. (`cap-*`, see [Capabilities](capabilities.md#lint))
 5. **Ownership.** `meta.json` is valid, and `publisher` `InfoDiveLabs` goes with `origin` `first-party` and nothing else. (`meta`, `publisher-origin`)
 6. **Imports.** The standard library, the SDK and the plugin's own packages only; no cgo. (`imports`)
-7. **Vet and test**, as `test` does.
-8. **Build** for linux `amd64`, `arm64` and `arm`, and hash the binaries. (`build`, `hashes`)
-9. **Bump rule**, with `--base`: if the plugin's source changed since the base, its version must be higher. (`bump`)
+7. **Build** for linux `amd64`, `arm64` and `arm`, and hash the binaries. (`build`, `hashes`)
+8. **Embedded manifest.** The built binary's `manifest` output equals `plugin.json`. (`embedded`)
+9. **Vet and test**, as `test` does.
+10. **Bump rule**, with `--base`: if the plugin's source changed since the base, its version must be higher. (`bump`)
+
+Steps 7 to 10 are skipped when an earlier step has a finding, so fix those first and run `check` again.
 
 The lint rules:
 
