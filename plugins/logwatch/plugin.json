@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "logwatch",
   "name": "Logwatch",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "InfoDiveLabs",
   "description": "Raises alerts when container logs match a pattern, optionally N times within a window.",
   "host_api": "^1.0",
@@ -14,7 +14,7 @@
     "metrics.publish": "Publishes match counts per rule as metric series."
   },
   "license": "Apache-2.0",
-  "homepage": "https://github.com/InfoDiveLabs/trinetra/tree/main/plugins/logwatch",
+  "homepage": "https://github.com/InfoDiveLabs/trinetra-plugins/tree/main/plugins/logwatch",
   "binaries": [],
   "config_schema": {
     "type": "object",

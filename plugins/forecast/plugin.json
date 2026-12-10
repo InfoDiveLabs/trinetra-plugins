@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "forecast",
   "name": "Forecast",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "InfoDiveLabs",
   "description": "Capacity forecasting: days until each disk, memory and ZFS pool is full, with alerts when one is filling up.",
   "host_api": "^1.0",
@@ -13,7 +13,7 @@
     "alerts.raise": "Raises an alert when a resource is projected to fill within the configured days."
   },
   "license": "Apache-2.0",
-  "homepage": "https://github.com/InfoDiveLabs/trinetra/tree/main/plugins/forecast",
+  "homepage": "https://github.com/InfoDiveLabs/trinetra-plugins/tree/main/plugins/forecast",
   "binaries": [],
   "config_schema": {
     "type": "object",
