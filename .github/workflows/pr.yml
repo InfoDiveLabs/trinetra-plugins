@@ -30,6 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Tool pin is a plain version
         run: |
@@ -47,16 +48,21 @@ jobs:
         run: bash scripts/test/run.sh
       - name: revoked.json is a JSON array
         run: jq -e 'type == "array"' revoked.json
-      - name: CODEOWNERS is current and core rules come last
+      - name: revoked.json is append-only
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          base=$(mktemp)
+          git show "$BASE_SHA:revoked.json" >"$base"
+          bash scripts/check-revoked-append-only.sh "$base" revoked.json
+      - name: CODEOWNERS is current and has the fixed shape
         run: |
           set -euo pipefail
           root=$PWD
           source scripts/lib.sh
           tp codeowners --check
-          tail=$(sed -n '/^# END generated$/,$p' .github/CODEOWNERS)
-          for p in '/plugins/*/meta.json' /capabilities/ /.github/ /scripts/ /.go-version /.sdk-tool-version /revoked.json; do
-            printf '%s\n' "$tail" | grep -Fqx "$p @Suraj-Tiwari" || { echo "CODEOWNERS lacks $p after '# END generated'"; exit 1; }
-          done
+          bash scripts/check-codeowners-shape.sh
       - name: Scaffolded plugin passes check
         run: |
           set -euo pipefail

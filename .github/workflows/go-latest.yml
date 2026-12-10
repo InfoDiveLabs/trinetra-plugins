@@ -13,4 +13,5 @@ jobs:
         with:
           persist-credentials: false
       - name: .go-version is the newest stable Go
+        shell: bash
         run: curl -fsSL 'https://go.dev/dl/?mode=json' | bash scripts/check-go-latest.sh

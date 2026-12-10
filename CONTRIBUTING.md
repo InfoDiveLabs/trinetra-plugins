@@ -9,7 +9,7 @@ Manifest (`plugin.json`):
 - [ ] `schema` is `1`. `id` is 2-32 characters, lowercase letters, digits and `-`, starting with a letter, and matches the directory name.
 - [ ] `name`, `publisher`, `description` (at most 280 characters) are filled in. `homepage`, if set, is https.
 - [ ] `version` is semver (`1.2.3`). A published version is immutable: ship fixes as a new version.
-- [ ] `host_api` is the range you built against, for example `^1.0`. `trinetra-registry check` fails if this core cannot serve it.
+- [ ] `host_api` is the range you built against, for example `^1.0`. `trinetra-plugin check` fails if this core cannot serve it.
 - [ ] `permissions` lists only what the plugin uses. Each one is shown to the operator at install time.
 - [ ] `binaries` is `[]` in source. CI fills it in with `trinetra-registry hash`.
 - [ ] `config_schema` describes every setting. Mark secrets with `"format": "secret"`.
@@ -36,7 +36,7 @@ Reviewers ask for a one-line reason per permission. State it in the plugin READM
 Plugin work uses the `trinetra-plugin` tool, pinned in `.sdk-tool-version`. Run it from the registry root:
 
 ```
-tp() { go run "github.com/InfoDiveLabs/trinetra/sdk/cmd/trinetra-plugin@$(cat .sdk-tool-version)" "$@"; }
+root=$PWD; source scripts/lib.sh   # defines tp, which runs the validated pin
 
 tp new <id>                 # scaffold a plugin
 tp check <id>               # validate, vet, test and build, like CI
