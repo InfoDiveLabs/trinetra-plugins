@@ -63,6 +63,12 @@ jobs:
           source scripts/lib.sh
           tp codeowners --check
           bash scripts/check-codeowners-shape.sh
+      - name: Handbook names every permission
+        run: |
+          set -euo pipefail
+          root=$PWD
+          source scripts/lib.sh
+          tp docs-check docs
       - name: Scaffolded plugin passes check
         run: |
           set -euo pipefail

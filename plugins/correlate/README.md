@@ -34,7 +34,7 @@ Alerts already active when the plugin starts do not get a report. The last 50 re
 ## Build
 
 ```
-make plugins PLUGINS=correlate
+trinetra-plugin build plugins/correlate   # host platform, into plugins/correlate/dist/correlate
 ```
 
 ## Permissions

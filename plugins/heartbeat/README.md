@@ -80,7 +80,7 @@ The Heartbeat page also shows a Proxmox vzdump hook script.
 ## Build
 
 ```
-make plugins PLUGINS=heartbeat
+trinetra-plugin build plugins/heartbeat   # host platform, into plugins/heartbeat/dist/heartbeat
 ```
 
 ## Permissions

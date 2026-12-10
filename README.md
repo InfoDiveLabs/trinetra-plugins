@@ -18,10 +18,14 @@ Plugins are signed with the same keys as Trinetra releases, so there is no separ
 ## Layout
 
 ```
-plugins/<id>/            plugin source: plugin.json, main.go, tests, optional files/
+plugins/<id>/            one Go module per plugin: plugin.json, meta.json, go.mod, code, tests, optional files/
+capabilities/            the capability contracts catalog
+docs/                    the plugin handbook
 revoked.json             list of revoked plugin versions
+.go-version              the Go version every plugin is built with
+.sdk-tool-version        the trinetra-plugin version CI runs
 scripts/                 release and CI helpers; plugin work uses trinetra-plugin
-.github/workflows/       pr.yml, release.yml, go-latest.yml
+.github/                 CODEOWNERS (generated), pr.yml, release.yml, go-latest.yml
 ```
 
 Packages are release assets named `<id>-v<version>`. The index is the `index` release (`index.json` and `index.json.sig`).
@@ -35,13 +39,19 @@ trinetra plugin catalog            # what the registry offers, verified or not
 sudo trinetra plugin install uptime
 ```
 
-Or use **Integrations** in the web UI. See the [plugin handbook](https://github.com/InfoDiveLabs/trinetra/tree/develop/docs/plugins) for permissions, settings and fleet push.
+Or use **Integrations** in the web UI. The [Trinetra handbook](https://github.com/InfoDiveLabs/trinetra/blob/develop/docs/handbook/15-plugins.md) covers permissions, settings and fleet push for operators.
+
+## Writing a plugin
+
+The [plugin handbook](docs/README.md) is for plugin authors: the [authoring guide](docs/authoring.md), the manifest reference, slots and widgets, permissions, capabilities and publishing. You need Go and a fork of this repository, nothing else.
 
 ## Submitting a plugin
 
-1. Run `trinetra-plugin new <id>` to scaffold `plugins/<id>` and implement it. Read `CONTRIBUTING.md` first.
-2. Open a pull request. CI runs `go vet`, `go test` and `go build` for linux on amd64, arm64 and arm, validates the manifest and its `host_api` range, and checks that the binaries hash. PR builds have no secrets.
-3. A maintainer reviews the code and the requested permissions.
+First-party and community plugins take the same steps.
+
+1. Run `trinetra-plugin new <id>` to scaffold `plugins/<id>` and implement it. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+2. Open a pull request. CI runs `trinetra-plugin check --changed --base <base>`: module and manifest rules, lint, capabilities, ownership, imports, `go vet`, `go test`, a build for linux on amd64, arm64 and arm, and the version bump rule. PR builds have no secrets.
+3. The plugin's maintainers (for a new plugin, a core maintainer) review the code and the requested permissions.
 4. On merge to `main`, `release.yml` builds every new plugin version, writes the binary hashes into the manifest, signs it with the CI key and uploads the build to a draft release `<id>-v<version>`.
 5. A maintainer runs `trinetra-release cosign <id>-v<version> --key FILE` (or `trinetra-release cosign --key FILE` to pick from the pending drafts). It shows the id, version, publisher, permissions and binary hashes, asks `Co-sign <id>@<version>? [y/N]`, signs with the maintainer key and starts `release.yml`.
 6. That `release.yml` run packages each platform, refuses anything whose two signatures do not verify against the release keys, publishes the release and signs a new index with the pointer key.

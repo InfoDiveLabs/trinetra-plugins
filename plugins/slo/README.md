@@ -69,7 +69,7 @@ The page lists every objective with its good percentage, budget left, burn rates
 ## Build
 
 ```
-make plugins PLUGINS=slo
+trinetra-plugin build plugins/slo   # host platform, into plugins/slo/dist/slo
 ```
 
 ## Permissions

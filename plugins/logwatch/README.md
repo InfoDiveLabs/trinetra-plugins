@@ -47,8 +47,8 @@ Problems in the setting are reported with the line and column, for example `line
 ## Build
 
 ```
-make plugins PLUGINS=logwatch   # host platform, into dist/plugins/logwatch
-PLUGIN_MATRIX=1 make plugins PLUGINS=logwatch   # linux amd64/arm64/arm
+trinetra-plugin build plugins/logwatch   # host platform, into plugins/logwatch/dist/logwatch
+trinetra-plugin build --matrix plugins/logwatch   # linux amd64/arm64/arm
 ```
 
 ## Permissions

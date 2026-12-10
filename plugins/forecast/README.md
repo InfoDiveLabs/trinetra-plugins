@@ -35,7 +35,7 @@ Flat or shrinking usage (growth of 0.01 points per day or less) and projections 
 ## Build
 
 ```
-make plugins PLUGINS=forecast
+trinetra-plugin build plugins/forecast   # host platform, into plugins/forecast/dist/forecast
 ```
 
 ## Permissions

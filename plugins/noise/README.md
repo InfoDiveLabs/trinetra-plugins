@@ -34,7 +34,7 @@ The host returns at most 1000 events per call. The plugin pages backwards throug
 ## Build
 
 ```
-make plugins PLUGINS=noise
+trinetra-plugin build plugins/noise   # host platform, into plugins/noise/dist/noise
 ```
 
 ## Permissions
