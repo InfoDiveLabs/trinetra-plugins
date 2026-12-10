@@ -9,8 +9,7 @@ You write it in Go with the SDK (`github.com/InfoDiveLabs/trinetra/sdk`) and wor
 ```
 go install github.com/InfoDiveLabs/trinetra/sdk/cmd/trinetra-plugin@latest
 git clone https://github.com/<you>/trinetra-plugins && cd trinetra-plugins     # your fork
-trinetra-plugin new diskwatch --publisher "Jane Doe" --maintainer janedoe
-trinetra-plugin codeowners             # add the plugin to .github/CODEOWNERS
+trinetra-plugin new diskwatch --publisher "Jane Doe" --maintainer janedoe   # also regenerates .github/CODEOWNERS
 cd plugins/diskwatch
 trinetra-plugin test                   # vet and unit tests against the fake host
 sudo env "PATH=$PATH" trinetra-plugin run --watch     # live on a local daemon, in dev mode
