@@ -116,8 +116,7 @@ jobs:
           [[ $PLAN_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "plan commit is not a 40-hex sha" >&2; exit 1; }
           TRINETRA_REF="$PLAN_REF" TRINETRA_COMMIT="$PLAN_COMMIT" bash scripts/desired.sh "$RUNNER_TEMP/desired"
           mkdir "$RUNNER_TEMP/build"
-          tp check --out "$RUNNER_TEMP/build" "$PLUGIN_ID"
-          cp "$RUNNER_TEMP/desired/$PLUGIN_ID.json" "$RUNNER_TEMP/build/$PLUGIN_ID/build-info.json"
+          build_plugin "$PLUGIN_ID" "$RUNNER_TEMP/desired" "$RUNNER_TEMP/build"
           tar -C "$RUNNER_TEMP/build/$PLUGIN_ID" -cf "$GITHUB_WORKSPACE/build.tar" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
