@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -23,11 +24,59 @@ func TestManifestIsValid(t *testing.T) {
 	if m.ID != "containers" || m.Version != "0.1.0" || m.HostAPI != "^1.3" || m.MinTrinetra != "0.8.0-beta.1" {
 		t.Errorf("identity %s %s %s %s", m.ID, m.Version, m.HostAPI, m.MinTrinetra)
 	}
-	for _, id := range []string{"start", "stop", "restart"} {
+	confirms := map[string]string{
+		"start":   "",
+		"stop":    "Whatever this container serves goes down until it is started again.",
+		"restart": "The container is unavailable while it restarts.",
+	}
+	for id, confirm := range confirms {
 		d, ok := m.ActionDecl(id)
-		if !ok || d.Verb != id || d.Permission != manifest.PermDockerControl || !d.Mutating || d.MinRole != manifest.RoleAdmin {
+		if !ok || d.Verb != id || d.Permission != manifest.PermDockerControl || !d.Mutating || d.MinRole != manifest.RoleAdmin || d.Confirm != confirm {
 			t.Errorf("action %s = %+v", id, d)
 		}
+	}
+	type slot struct {
+		slot  manifest.Slot
+		id    string
+		title string
+		role  manifest.Role
+	}
+	var slots []slot
+	for _, s := range m.Contributes.Slots {
+		slots = append(slots, slot{s.Slot, s.ID, s.Title, s.MinRole})
+	}
+	wantSlots := []slot{
+		{manifest.SlotContainerAction, "start", "Start", manifest.RoleAdmin},
+		{manifest.SlotContainerAction, "stop", "Stop", manifest.RoleAdmin},
+		{manifest.SlotContainerAction, "restart", "Restart", manifest.RoleAdmin},
+		{manifest.SlotNavPage, "containers", "Containers", manifest.RoleViewer},
+		{manifest.SlotSettingsForm, "settings", "Container control", manifest.RoleAdmin},
+	}
+	if !slices.Equal(slots, wantSlots) {
+		t.Errorf("slots %+v", slots)
+	}
+	var schema struct {
+		ConfigSchema struct {
+			Properties map[string]struct {
+				Type, Format, Title, Description string
+				Minimum, Maximum                 *float64
+				Default                          string
+			}
+		} `json:"config_schema"`
+	}
+	if err := json.Unmarshal(manifestJSON, &schema); err != nil {
+		t.Fatal(err)
+	}
+	props := schema.ConfigSchema.Properties
+	st, ok := props["stop_timeout"]
+	if len(props) != 1 || !ok || st.Type != "string" || st.Format != "duration" || st.Title != "Stop timeout" ||
+		st.Description != "How long Docker waits for a container to exit before killing it." ||
+		st.Minimum == nil || *st.Minimum != 0 || st.Maximum == nil || *st.Maximum != 300 || st.Default != "10s" {
+		t.Errorf("config %+v", props)
+	}
+	if !slices.Equal(m.Permissions, granted) || m.PermScopes[manifest.PermDockerControl].Unattended ||
+		!slices.Equal(m.PermScopes[manifest.PermDockerControl].Verbs, all3) {
+		t.Errorf("permissions %v scope %+v", m.Permissions, m.PermScopes)
 	}
 }
 
@@ -108,6 +157,31 @@ func TestLabelSelectorUsesContainerLabel(t *testing.T) {
 	}
 	if got := drawer(t, h, "c"); len(got) != 0 {
 		t.Errorf("unlabelled c: %v", got)
+	}
+}
+
+func TestLabelIsNotAuthorization(t *testing.T) {
+	cs := []protocol.ContainerView{
+		{Name: "web", State: "running"},
+		{Name: "tagged", State: "running", Labels: map[string]string{"trinetra.control": "true"}},
+	}
+	h := startHost(t, all3, []string{"web"}, cs, nil)
+	if got := drawer(t, h, "tagged"); len(got) != 0 {
+		t.Errorf("labelled container outside a names grant: %v", got)
+	}
+	tb := table(t, renderAs(t, h, manifest.RoleAdmin), "Containers")
+	for i, row := range tb.Rows {
+		if row[0] == "tagged" && len(tb.RowActions[i]) != 0 {
+			t.Errorf("row actions for tagged: %v", tb.RowActions[i])
+		}
+	}
+}
+
+func TestPausedContainerOffersStopAndRestart(t *testing.T) {
+	cs := []protocol.ContainerView{{Name: "web", State: "paused"}}
+	h := startHost(t, all3, []string{"all"}, cs, nil)
+	if got := drawer(t, h, "web"); !slices.Equal(got, []string{"stop", "restart"}) {
+		t.Errorf("paused: %v", got)
 	}
 }
 

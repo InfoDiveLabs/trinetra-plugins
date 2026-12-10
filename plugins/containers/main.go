@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -48,6 +49,9 @@ func (r *recentLog) add(e entry) {
 
 // event records a container.action notice; this plugin's own stop or restart is already listed under its job.
 func (r *recentLog) event(at time.Time, p map[string]string) {
+	if !slices.Contains(verbs, p["verb"]) {
+		return
+	}
 	r.mu.Lock()
 	if p["plugin"] == pluginID {
 		for i := len(r.entries) - 1; i >= 0; i-- {

@@ -270,6 +270,7 @@ Consent line: "can download new images and recreate these Docker Compose project
 - **Every file Compose reads must be safe to read as root.** Compose follows references to other files: `include`, `extends`, `env_file`, `label_file`, the `file:` of secrets and configs, local build contexts and dockerfiles. Each compose file, each file it reaches this way, and every directory above each of them must be owned by root or by the daemon's user and must not be writable by group or others. A file that fails names its path in the refusal.
 - **Refused only when a path cannot be resolved ahead of time:** `${...}` interpolation in a path, a remote `include` (git, http or oci), nesting deeper than 4 levels, any YAML tag, or `$` or a file reference in `security_opt`. A compose file that was moved or deleted after `up` is refused with the path the update looked for.
 - **`up -d --no-build`** starts the project as its files describe it: services an admin stopped by hand are started again, and orphan containers are not removed. Nothing is built.
+- After a successful update, every plugin holding `docker.read` receives a `container.action` event with `verb: update` and the project name as `target`. A plugin that lists container actions should check the verb.
 - Updates run one at a time per host and never beside a prune. A project that contains Trinetra's own container, or a container sharing its network, is never a target.
 - The job keeps up to 64 KiB of Compose output, and the plugin can read it with `p.JobStatus`, so registry names, image names and anything else Compose prints are visible to the plugin.
 - Compose must be installed as the `docker compose` plugin; without it the call fails with "the Docker Compose plugin (docker compose) is not installed".
@@ -283,6 +284,8 @@ Add only the lines for the permissions you grant, in `/etc/sudoers.d/trinetra` (
 ```text
 # monitoring (already needed for the container list)
 trinetra ALL=(root) NOPASSWD: /usr/bin/docker ps *, /usr/bin/docker stats *, /usr/bin/docker logs *, /usr/bin/docker info *
+# docker.read for plugins (container details and the docker.df summary)
+trinetra ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker system df *
 # docker.control
 trinetra ALL=(root) NOPASSWD: /usr/bin/docker inspect *, /usr/bin/docker start *, /usr/bin/docker stop *, /usr/bin/docker restart *, /usr/bin/docker pause *, /usr/bin/docker unpause *, /usr/bin/docker kill *
 # docker.prune
@@ -291,7 +294,9 @@ trinetra ALL=(root) NOPASSWD: /usr/bin/docker image prune *, /usr/bin/docker bui
 trinetra ALL=(root) NOPASSWD: /usr/bin/docker compose *
 ```
 
-These rules let the daemon's user run those Docker commands with any arguments, which is close to root on that host: `docker inspect` prints environment variables and `docker compose` runs whatever a compose file says. Trinetra's own checks are what keep plugins inside the grant; the rule only makes the commands reachable.
+**Give Docker sudoers rules or Docker socket access to the daemon's user only when no plugin runs unisolated.** An unisolated plugin (see [When no tier is available](#when-no-tier-is-available)) runs as the daemon's user and is not a security boundary: it can use anything that user can reach, including the Docker socket or Docker sudo rules, the control token, the state directory and the plugin grants, so it can grant itself more. `no_new_privs` and the non-dumpable daemon only block sudo and ptrace. Docker access for that user is root for its plugins too, past every check Trinetra makes. `trinetra doctor` prints `plugin unisolated: WARNING ...` whenever plugins run unisolated, naming Docker when the daemon's user reaches it by sudo or through the socket.
+
+These rules let the daemon's user run those Docker commands as root with any arguments. `docker compose *` **is** root-equivalent: a compose file can mount `/` and run anything. `docker inspect *` prints every container's environment variables. Grant them only to a daemon user you would trust with root; Trinetra's checks limit what plugins can ask the daemon to run, not what the daemon's user can run itself.
 
 ## Audit
 

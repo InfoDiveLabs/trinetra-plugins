@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/manifest"
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
@@ -57,6 +58,20 @@ func rowTarget(name string) bool {
 		}
 	}
 	return true
+}
+
+const maxNameCell = 200
+
+// cell cuts s to at most maxNameCell bytes on a rune boundary, ending in an ellipsis when cut.
+func cell(s string) string {
+	if len(s) <= maxNameCell {
+		return s
+	}
+	cut := maxNameCell - len("…")
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
 
 func ago(t, ref time.Time) string {
@@ -114,7 +129,7 @@ func pageWidgets(cs []protocol.ContainerView, s manifest.Scope, role manifest.Ro
 		if active(c.State) && c.StartedAt > 0 {
 			started = ago(time.Unix(c.StartedAt, 0), ref)
 		}
-		t.Rows = append(t.Rows, []string{c.Name, c.State, c.Health, c.Image, c.ComposeProject, strconv.Itoa(c.Restarts), started})
+		t.Rows = append(t.Rows, []string{cell(c.Name), c.State, c.Health, c.Image, c.ComposeProject, strconv.Itoa(c.Restarts), started})
 		if !withActions {
 			continue
 		}

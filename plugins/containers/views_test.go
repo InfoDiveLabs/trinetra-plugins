@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/manifest"
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdktest"
@@ -53,16 +54,45 @@ func texts(ws []protocol.Widget) []string {
 	return out
 }
 
-func hostRowTarget(s string) bool {
-	if len(s) == 0 || len(s) > 200 || s[0] == ' ' || s[len(s)-1] == ' ' || strings.Contains(s, "  ") {
-		return false
+func TestRowTargetMatchesHostRule(t *testing.T) {
+	cases := []struct {
+		name string
+		ok   bool
+	}{
+		{"-", true},
+		{"web", true},
+		{strings.Repeat("a", 200), true},
+		{strings.Repeat("a", 201), false},
+		{"", false},
+		{"a  b", false},
+		{" web", false},
+		{"web ", false},
+		{"web\x7f", false},
+		{"café", false},
 	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < 0x20 || s[i] > 0x7e {
-			return false
+	for _, c := range cases {
+		if got := rowTarget(c.name); got != c.ok {
+			t.Errorf("rowTarget(%q) = %v, want %v", c.name, got, c.ok)
 		}
 	}
-	return true
+}
+
+func TestLongNameCellIsCapped(t *testing.T) {
+	fixClock(t)
+	long := strings.Repeat("n", 300)
+	h := startHost(t, all3, []string{"all"}, []protocol.ContainerView{{Name: long, State: "running"}}, nil)
+	ws := renderAs(t, h, manifest.RoleAdmin)
+	checkHostLimits(t, ws)
+	cell := table(t, ws, "Containers").Rows[0][0]
+	if len(cell) > 200 || !strings.HasSuffix(cell, "…") || !strings.HasPrefix(long, strings.TrimSuffix(cell, "…")) {
+		t.Errorf("name cell %d bytes: %q", len(cell), cell)
+	}
+	multi := strings.Repeat("é", 150)
+	h2 := startHost(t, all3, []string{"all"}, []protocol.ContainerView{{Name: multi, State: "running"}}, nil)
+	cell = table(t, renderAs(t, h2, manifest.RoleAdmin), "Containers").Rows[0][0]
+	if len(cell) > 200 || !utf8.ValidString(cell) || !strings.HasSuffix(cell, "…") {
+		t.Errorf("multibyte cell %d bytes valid=%v", len(cell), utf8.ValidString(cell))
+	}
 }
 
 func checkHostLimits(t *testing.T, ws []protocol.Widget) {
@@ -79,7 +109,7 @@ func checkHostLimits(t *testing.T, ws []protocol.Widget) {
 			t.Errorf("table %q: %d rows, %d actions, %d targets", w.Title, len(tb.Rows), len(tb.RowActions), len(tb.RowTargets))
 		}
 		for i := range tb.Rows {
-			if len(tb.RowActions[i]) > protocol.MaxRowActions || !hostRowTarget(tb.RowTargets[i]) {
+			if len(tb.RowActions[i]) > protocol.MaxRowActions || !rowTarget(tb.RowTargets[i]) {
 				t.Errorf("table %q row %d: actions %v target %q", w.Title, i, tb.RowActions[i], tb.RowTargets[i])
 			}
 		}
@@ -196,6 +226,18 @@ func TestRecentActionsFromEvents(t *testing.T) {
 	tb = table(t, renderAs(t, h, manifest.RoleAdmin), "Recent actions")
 	if !slices.Equal(tb.Rows[0], []string{"just now", "web", "restart", "unattended (plugin autoheal)", "ok"}) {
 		t.Errorf("other plugin row %q", tb.Rows[0])
+	}
+
+	for _, ev := range []string{
+		`{"plugin":"updater","verb":"update","target":"shop","user":"alice"}`,
+		`{"plugin":"other","verb":"pause","target":"web","user":"alice"}`,
+		`{"plugin":"other","verb":"unpause","target":"web","user":"alice"}`,
+		`{"plugin":"other","verb":"kill","target":"web","user":"alice"}`,
+	} {
+		sendEvent(t, h, protocol.EventContainerAction, t0, ev)
+	}
+	if tb = table(t, renderAs(t, h, manifest.RoleAdmin), "Recent actions"); len(tb.Rows) != 2 {
+		t.Errorf("other verbs listed: %q", tb.Rows)
 	}
 
 	h.SetContainerAction(func(r protocol.ContainerActionRequest) (protocol.ContainerActionResponse, error) {

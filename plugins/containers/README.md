@@ -6,7 +6,7 @@ What it adds:
 
 - **Container drawer.** `Start` on a container that is not running, `Stop` and `Restart` on one that is, each only when the container is among the ones you picked and the verb was granted.
 - **Containers page.** A line with how many containers are running and stopped, then one table: name, state, health, image, Compose project, restarts and when it started. Running containers come first, then by name. Admins get the same buttons on each row. The table shows at most 200 containers and says so when there are more.
-- **Recent actions.** The last 10 container actions this plugin has seen since it started: its own stops and restarts with their result, and every successful start, stop or restart reported by the host, including those of other plugins. They are kept in memory only, so a restart of the plugin clears them.
+- **Recent actions.** The last 10 container actions this plugin has seen since it started: its own stops and restarts with their result, and every successful start, stop or restart reported by the host, including those of other plugins. Other container events (pause, unpause, kill, Compose updates) are not listed. They are kept in memory only, so a restart of the plugin clears them.
 
 Stop and restart run as jobs on the host: the button answers `Stopping web…` at once and the result appears under recent actions. Start finishes before the button answers. When the host refuses an action (the container is protected, outside your choice, busy, or Docker refused), the button shows the host's own message unchanged.
 
@@ -24,9 +24,13 @@ sudo trinetra plugin scope containers --containers none
 - **`label`.** Every container that carries the label `trinetra.control=true`. Add it in your Compose file or `docker run --label trinetra.control=true`.
 - **`all`.** Every container on the host. It must stand alone.
 
+When an admin changes the targets, Trinetra restarts the plugin, so `p.Scope()` always holds the current grant and the buttons follow it at once.
+
 The label is a selector, not a permission. It only counts when you chose `label` as a target: a container that carries it is not controllable under a grant of names, and the plugin never treats the label as permission on its own. The host checks the same choice again on every click, against the container that has the name at that moment.
 
 Whatever you choose, the host never acts on Trinetra's own container or on a container that shares its network namespace, nor on anything in `plugins.control_deny`. If Trinetra runs in a container it cannot identify, container control is off.
+
+If Trinetra reaches Docker through `sudo`, the daemon's user needs the `docker.read` and `docker.control` sudoers lines in [Docker through sudo](../../docs/permissions.md#docker-through-sudo). Give those rules, or Docker socket access, to the daemon's user only when no plugin runs unisolated: an unisolated plugin runs as that user and could use them as root, past every check Trinetra makes.
 
 ## What it cannot do
 
