@@ -3,6 +3,7 @@
 # BEGIN generated from plugins/*/meta.json
 /plugins/assets/ @Suraj-Tiwari
 /plugins/channels/ @Suraj-Tiwari
+/plugins/containers/ @Suraj-Tiwari
 /plugins/correlate/ @Suraj-Tiwari
 /plugins/digest/ @Suraj-Tiwari
 /plugins/forecast/ @Suraj-Tiwari

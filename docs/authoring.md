@@ -137,7 +137,7 @@ The plugin embeds its own `plugin.json`, and the SDK takes the id, version and `
 | `NodeSeries(node, metric, from, to, res)` | Stored history of a metric on another fleet node, from the master's replica. Fails on a non-master or an unknown node. | `metrics.read`, `fleet.read` |
 | `AlertHistory(from, to, limit)` | Past alerts (the records the web history page shows), newest first, at most 1000. | `alerts.read` |
 | `ActiveAlerts()` | Alerts active on this node. | `alerts.read` |
-| `Containers()` | Docker containers with CPU and memory use. | `docker.read` |
+| `Containers()` | Docker containers with CPU and memory use, image, health, restarts, start time, Compose project and allow-listed labels. | `docker.read` |
 | `ContainerLogs(name, lines)` | The last lines of a container's log. | `docker.read`, `logs.read` |
 | `FleetNodes()` | Fleet roster on a master. | `fleet.read` |
 | `Ping(PingRequest)` | Ping an address or name through the daemon; one round-trip time per echo in microseconds, -1 for a lost one. Limits in [permissions](permissions.md#neticmp). | `net.icmp` |
@@ -150,6 +150,12 @@ The plugin embeds its own `plugin.json`, and the SDK takes the id, version and `
 | `Publish(ts, metrics)` | Add metrics to the store as `plugin.<id>.<name>`. | `metrics.publish` |
 | `RaiseAlert`, `ResolveAlert` | Alerts through the core's routing. | `alerts.raise` |
 | `Notify(title, body, severity)` | Send a one-off report through the notification channels. Severity is `info`, `warning` or `critical`; title at most 200 characters, body at most 16 KiB; 6 per hour. | `notify.send` |
+| `Scope()` | The scope the admin granted: verbs, flags, names, unattended and targets per permission. | none |
+| `ContainerAction(ContainerActionRequest)` | Start, stop, restart, pause, unpause or kill a container, with the click's ticket. Stop and restart return a job id. | `docker.control` |
+| `DockerPrune(what, ticket)` | Prune dangling images, the build cache or unused images; returns a job id. | `docker.prune` |
+| `ComposeUpdate(project, ticket)` | Pull and recreate a Compose project; returns a job id. | `docker.update` |
+| `JobStatus(id)` | State, exit code, output tail and result of a job this plugin started. | none |
+| `Probe(name, instance)` | Raw output of a compiled-in read-only probe, such as `docker.df`. | the probe's permission |
 | `HandleDeliver(kind, f)` | Deliver an alert to a channel kind declared in `contributes.channels`. Return an error to report a failed delivery. | `alerts.deliver` |
 
 `Publish` takes plugin-local names matching `^[a-z0-9][a-z0-9_.-]{0,95}$`, at most 1000 per call, and the host keeps at most 200 distinct names per plugin. Names it refuses come back in the response's `Rejected` list; report them (status line, UI) rather than dropping data silently. A name stays counted once published, so prefer one series per thing you track.
@@ -191,6 +197,45 @@ A plugin that needs only ping asks for `net.icmp` alone. Raw ICMP sockets do not
 
 Widget constructors (`Stat`, `Table`, `Timeseries`, ...) are covered in [Slots and widgets](slots-and-widgets.md). Every type a handler needs (`SlotRequest`, `Widget`, `ActionResult`, `DashboardView`, `Permission`, ...) is exported by `pluginsdk`, so a plugin imports only `pluginsdk`, and `pluginsdktest` in tests.
 
+### Actions that change the host
+
+An action permission such as `docker.control` works only through a click: the host shows its own confirmation, mints a one-time ticket bound to the plugin, the permission, the verb, the target and the user, and passes it to your action handler in `req.Ticket`. Your handler forwards it, unchanged, in the broker call. It cannot make one, and a ticket is spent by the first call that uses it. From `plugins/containers`:
+
+```go
+p.HandleAction("restart", func(ctx context.Context, req pluginsdk.ActionRequest) (pluginsdk.ActionResult, error) {
+    name := req.Context.Container // set in the container drawer
+    if name == "" {
+        name = req.Params["target"] // a table row click: no container context
+    }
+    resp, err := p.ContainerAction(protocol.ContainerActionRequest{
+        Name: name, Verb: "restart", Ticket: req.Ticket,
+        TimeoutS: int(p.Config().Duration("stop_timeout") / time.Second),
+    })
+    if err != nil {
+        return pluginsdk.ActionResult{Message: err.Error()}, nil // the host's refusal, shown as is
+    }
+    return pluginsdk.ActionResult{OK: true, Message: "Restarting " + name + "…"}, nil
+})
+```
+
+- **Declare the verb.** The action needs `permission`, a `verb` from the plugin's `scope`, `min_role: admin` and `mutating: true` (see the [manifest reference](manifest-reference.md#actions)). The ticket is bound to that verb, so call the broker with the same verb; any other is refused.
+- **Use the same target.** The ticket's target is the drawer's container, else the action's `target` parameter, else `host`. Call the broker with exactly that name. An action on the host (a prune) must not send a `target` parameter at all.
+- **Show refusals as they come.** The host's error already says why (outside the grant, protected, busy, Docker's own message); do not reword it.
+- **Jobs.** A broker call that can outlast an action (container stop and restart, prune, Compose update) returns a job id at once. Poll it with `p.JobStatus(id)`, which returns the state (`running`, `ok`, `failed`, `timeout`), exit code, output tail and result, or wait for the `job.done` event (`HandleEvent`, payload `id` and `state`). A plugin has at most 4 jobs running and sees only its own.
+- **What was granted.** `p.Scope()` returns what the admin granted, after Hello: `p.Scope().Perms[manifest.PermDockerControl]` has the granted `Verbs` and the admin's `Targets`. Offer a button only when `AllowsVerb(verb)` holds and `manifest.TargetMatch(targets, name, labelled)` matches the object, where `labelled` is the object's own `trinetra.control=true` label. Targets can change while the plugin runs (`trinetra plugin scope`), so read the scope when you render, not once at start. Hiding a button is a courtesy: the host checks the grant again on every call.
+
+### Row actions
+
+A table can give each row its own buttons. Set `RowActions` (the action ids per row) and `RowTargets` (the name each row's buttons act on) on the `TableWidget`:
+
+```go
+t := &protocol.TableWidget{Columns: cols, Rows: rows,
+    RowActions: [][]string{{"stop", "restart"}, {"start"}},
+    RowTargets: []string{"web", "db"}}
+```
+
+A click sends the row's target as `params["target"]`, with no container context, and the ticket is bound to it. Limits: at most 4 actions per row and 200 rows with actions; both lists must have one entry per row. Each target must be 1 to 200 bytes of printable ASCII with no leading, trailing or doubled space, or the whole widget is refused, so give a row whose name fails that check no actions and a placeholder target. Leave both lists empty to have no action column. See [Slots and widgets](slots-and-widgets.md#table-row-actions).
+
 ### Config changes
 
 `OnConfig` is how the Prometheus plugin applies settings. `exporter.apply` keeps the listener when only the token or fleet flag changes and rebinds when `listen` changes, then reports `ok` with `serving on <addr>` or `error` with the reason. Settings arrive over a change stream, so no restart is needed.
@@ -228,7 +273,7 @@ h.Start(p)
 // scrape exp.addr(), then assert on h.Status(), h.Published(), h.Alerts(), h.Render(...)
 ```
 
-Useful pieces of the fake host: `SetConfig` (pushes a change), `ValidateConfig` (runs your validator the way the host does), `SetSnapshot`, `SetFleetNodes`, `SetPing`, `SetLogFile`, `RotateLogFile`, `ThrottleLogFile`, `SetCapSeries`, `SetCapReply`, `CallServe`, `Status`, `Logs`, `Published`, `Alerts`, `Resolved`, `Render`, `Invoke` and `Call` for raw core-to-plugin calls.
+Useful pieces of the fake host: `SetScope` and `SetManifest` (the granted scope, and the actions `Invoke` mints tickets for; `Invoke` then passes `pluginsdktest.FakeTicket` to your handler and checks every broker call against the grant), `SetContainers`, `SetContainerAction`, `SetDockerPrune`, `SetComposeUpdate`, `ContainerActions`, `SetJob`, `SetProbe`, `SetConfig` (pushes a change), `ValidateConfig` (runs your validator the way the host does), `SetSnapshot`, `SetFleetNodes`, `SetPing`, `SetLogFile`, `RotateLogFile`, `ThrottleLogFile`, `SetCapSeries`, `SetCapReply`, `CallServe`, `Status`, `Logs`, `Published`, `Alerts`, `Resolved`, `Render`, `Invoke` and `Call` for raw core-to-plugin calls.
 
 Two helpers tie tests to the registry:
 
@@ -299,6 +344,7 @@ The lint rules:
 | `logfiles-root`, `resources-ceiling` | A `log_files` pattern outside `/var/log`, or a `resources` request above the default ceilings. |
 | `readme-perms` | The README's generated permissions block is missing or stale. `trinetra-plugin fmt` rewrites it. |
 | `outside-dir` | A path literal that leaves the plugin directory (see [Files outside the plugin](#files-outside-the-plugin)). |
+| `provider-unattended` | Warning: the plugin provides a capability and holds unattended use of an action permission, so any plugin that uses the capability can make it act without a click. |
 | `publisher`, `description`, `license`, `source` | `publisher` is set, `description` is 1 to 160 characters, `license` is an SPDX identifier, and `homepage` links to the plugin source. |
 
 The host applies the manifest rules again when a package is installed.

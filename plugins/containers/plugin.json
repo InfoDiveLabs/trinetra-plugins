@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "containers",
+  "name": "Container control",
+  "version": "0.1.0",
+  "publisher": "InfoDiveLabs",
+  "description": "Start, stop and restart the Docker containers an admin picks, from the container drawer and a containers page.",
+  "host_api": "^1.3",
+  "min_trinetra": "0.8.0-beta.1",
+  "permissions": ["docker.read", "docker.control"],
+  "permission_reasons": {
+    "docker.read": "Lists the containers with their state, health, image and Compose project, and sees container actions to show them as recent actions.",
+    "docker.control": "Starts, stops and restarts the containers you pick when an admin clicks a button."
+  },
+  "scope": {
+    "docker.control": {"verbs": ["start", "stop", "restart"]}
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/InfoDiveLabs/trinetra-plugins/tree/main/plugins/containers",
+  "binaries": [],
+  "config_schema": {
+    "type": "object",
+    "properties": {
+      "stop_timeout": {
+        "type": "string",
+        "format": "duration",
+        "title": "Stop timeout",
+        "description": "How long Docker waits for a container to exit before killing it.",
+        "minimum": 0,
+        "maximum": 300,
+        "default": "10s"
+      }
+    }
+  },
+  "contributes": {
+    "slots": [
+      {"slot": "container.action", "id": "start", "title": "Start", "min_role": "admin"},
+      {"slot": "container.action", "id": "stop", "title": "Stop", "min_role": "admin"},
+      {"slot": "container.action", "id": "restart", "title": "Restart", "min_role": "admin"},
+      {"slot": "nav.page", "id": "containers", "title": "Containers", "min_role": "viewer"},
+      {"slot": "settings.form", "id": "settings", "title": "Container control", "min_role": "admin"}
+    ],
+    "actions": [
+      {"id": "start", "label": "Start", "min_role": "admin", "permission": "docker.control", "verb": "start", "mutating": true},
+      {"id": "stop", "label": "Stop", "min_role": "admin", "permission": "docker.control", "verb": "stop", "mutating": true,
+       "confirm": "Whatever this container serves goes down until it is started again."},
+      {"id": "restart", "label": "Restart", "min_role": "admin", "permission": "docker.control", "verb": "restart", "mutating": true,
+       "confirm": "The container is unavailable while it restarts."}
+    ]
+  }
+}
