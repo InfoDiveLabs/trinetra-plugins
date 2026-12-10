@@ -77,3 +77,18 @@ done
 before=$(find "$tmp" -type f | sort | xargs shasum | shasum)
 bash "$plan" "$d" "$fx/releases-keep.json" >/dev/null
 assert_eq no-writes "$before" "$(find "$tmp" -type f | sort | xargs shasum | shasum)"
+
+d5=$tmp/want-s2
+mkdir -p "$d5"
+for i in {0..13}; do
+	jq -nS --arg id "leg$i" --arg s "$h1" '{schema:2,id:$id,version:"1.0.0",source_sha256:$s}' >"$d5/leg$i.json"
+done
+jq -nS --arg s "$h1" '{schema:2,id:"pub",version:"1.0.0",source_sha256:$s}' >"$d5/pub.json"
+jq -nS --arg s "$h1" '{schema:2,id:"conf",version:"1.0.0",source_sha256:$s}' >"$d5/conf.json"
+jq -nS --arg s "$h1" '{schema:2,id:"dr",version:"1.0.0",source_sha256:$s}' >"$d5/dr.json"
+out=$(bash "$plan" "$d5" "$fx/releases-schema2.json")
+assert_eq s2-legacy 14 "$(grep -c '^legacy ' <<<"$out")"
+assert_eq s2-published 'published pub-v1.0.0 pub 1.0.0' "$(grep '^published ' <<<"$out")"
+assert_eq s2-conflict 'conflict conf-v1.0.0 conf 1.0.0' "$(grep '^conflict ' <<<"$out")"
+assert_eq s2-replace 'replace dr-v1.0.0 dr 1.0.0' "$(grep '^replace ' <<<"$out")"
+assert_eq s2-create 0 "$(grep -c '^create ' <<<"$out" || true)"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Test stub for trinetra-plugin: logs its arguments to $FAKE_LOG.
+printf 'tp %s\n' "$*" >>"$FAKE_LOG"
+exit "${FAKE_TP_RC:-0}"

@@ -15,8 +15,6 @@ export TRINETRA_POINTER_SIGNING_KEY=$key
 export GITHUB_REPOSITORY=org/repo
 export FAKE_LOG=$tmp/log FAKE_STATE=$tmp/state FAKE_ASSETS=$tmp/assets
 export FAKE_INDEX=$tmp/index.json
-export TRINETRA_DIR=$tmp/trin
-mkdir -p "$TRINETRA_DIR/plugins"
 
 ts() { # seconds-ago
 	local t=$(($(date +%s) - $1))
@@ -74,7 +72,7 @@ case "$out" in *"::error::b-v1.0.0: not published"*"trinetra-release cosign b-v1
 
 setup
 index_json "$(ts 100)"
-trailers=$'x\n\ntrinetra-build: abc\ntrinetra-source: def'
+trailers=$'x\n\ntrinetra-build: abc\ntrinetra-source-v2: def'
 printf '{"body":%s}\n' "$(jq -Rs . <<<"$trailers")" >"$FAKE_STATE/a-v1.0.0.json"
 run "$(drafts a)"
 assert_eq trailer-nowarn 0 "$(grep -c 'has no trinetra-build' <<<"$out" || true)"
@@ -272,30 +270,19 @@ assert_eq sigfirst 1 "$([ -n "$sigl" ] && [ "$sigl" -lt "$jsl" ] && echo 1 || ec
 
 setup
 index_json "$(ts 100)"
-mkdir -p "$TRINETRA_DIR/keepme"
-printf '../keepme\n' >"$TRINETRA_DIR/.staged-community"
 run "$(drafts a)"
-assert_eq stagedid-rc 0 "$rc"
-assert_eq stagedid-kept 1 "$([ -d "$TRINETRA_DIR/keepme" ] && echo 1 || echo 0)"
-rm -rf "$TRINETRA_DIR/keepme" "$TRINETRA_DIR/.staged-community"
+assert_eq catalog-plugins 1 "$(count "^registry catalog .*-plugins $(cd "$here/../.." && pwd)/plugins ")"
 
 if [ -z "${REAL_TRINETRA_REGISTRY:-}" ]; then
 	echo "SKIP: real catalog (set REAL_TRINETRA_REGISTRY)"
 else
-	real=${REAL_TRINETRA_DIR:-$here/../../.trinetra}
-	[ -x "$REAL_TRINETRA_REGISTRY" ] && [ -d "$real/plugins" ] || {
-		echo "real catalog: REAL_TRINETRA_REGISTRY is not executable or REAL_TRINETRA_DIR has no plugins" >&2
+	[ -x "$REAL_TRINETRA_REGISTRY" ] || {
+		echo "real catalog: REAL_TRINETRA_REGISTRY is not executable" >&2
 		exit 1
 	}
-	real=$(cd "$real" && pwd)
-	td=$real
 	root=$(cd "$here/../.." && pwd)
-	source "$root/scripts/lib.sh"
-	stage_sources
 	rc=0
-	catout=$(cd "$root" && env -u GH_TOKEN "$REAL_TRINETRA_REGISTRY" catalog -dir capabilities -plugins "$real/plugins" -serial 1 -index-serial 1 -lifetime 720h -out "$tmp/cat.json" 2>&1) || rc=$?
-	while IFS= read -r id; do [[ $id =~ ^[a-z][a-z0-9-]*$ ]] && rm -rf "${real:?}/plugins/$id"; done <"$real/.staged-community"
-	rm -f "$real/.staged-community"
+	catout=$(cd "$root" && env -u GH_TOKEN "$REAL_TRINETRA_REGISTRY" catalog -dir capabilities -plugins "$root/plugins" -serial 1 -index-serial 1 -lifetime 720h -out "$tmp/cat.json" 2>&1) || rc=$?
 	[ "$rc" = 0 ] || echo "$catout" >&2
 	assert_eq real-catalog 0 "$rc"
 	assert_eq real-catalog-out 1 "$([ -s "$tmp/cat.json" ] && echo 1 || echo 0)"

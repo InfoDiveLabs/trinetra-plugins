@@ -7,10 +7,10 @@ tmp=$(mktemp -d)
 trap 'rc=$?; rm -rf "$tmp"; exit $rc' EXIT
 root=$tmp/root
 td=$tmp/td
-mkdir -p "$root/plugins/_template" "$root/plugins/net" "$root/plugins/nomanifest" "$td/plugins/core"
+mkdir -p "$root/plugins/_template" "$root/plugins/net" "$root/plugins/nomanifest"
 echo '{"id":"net","version":"1.2.3"}' >"$root/plugins/net/plugin.json"
 echo '{}' >"$root/plugins/_template/plugin.json"
-echo '{}' >"$td/plugins/core/plugin.json"
+echo readme >"$root/plugins/README.md"
 # shellcheck source=../lib.sh
 if [ ! -f "$here/../lib.sh" ]; then
 	echo "scripts/lib.sh is missing" >&2
@@ -18,26 +18,26 @@ if [ ! -f "$here/../lib.sh" ]; then
 fi
 source "$here/../lib.sh"
 
-assert_eq community net "$(community_ids)"
-stage_sources
-assert_eq staged-file net "$(cat "$td/.staged-community")"
-test -f "$td/plugins/net/plugin.json"
+assert_eq plugin-ids net "$(plugin_ids)"
+mkdir -p "$root/plugins/gpu"
+echo '{}' >"$root/plugins/gpu/plugin.json"
+assert_eq plugin-ids-two gpu$'\n'net "$(plugin_ids)"
 echo '{"id":"net","version":"1.2.4"}' >"$root/plugins/net/plugin.json"
-stage_sources
-assert_eq resync 1.2.4 "$(manifest_version "$td/plugins/net/plugin.json")"
-assert_eq all net$'\n'core "$(all_ids | sort -r)"
 assert_eq version 1.2.4 "$(manifest_version "$root/plugins/net/plugin.json")"
 
-mv "$root/plugins/net" "$tmp/net.gone"
-stage_sources
-assert_eq deleted core "$(all_ids)"
-mv "$tmp/net.gone" "$root/plugins/net"
-mkdir -p "$root/plugins/core"
-echo '{}' >"$root/plugins/core/plugin.json"
-rc=0
-err=$(stage_sources 2>&1) || rc=$?
-assert_eq clash-rc 1 "$rc"
-assert_eq clash-msg 'core: a registry plugin may not use the id of a first-party plugin' "$err"
+export FAKE_LOG=$tmp/log
+: >"$FAKE_LOG"
+TRINETRA_PLUGIN_BIN=$here/bin/trinetra-plugin tp check --out x
+assert_eq tp-bin 'tp check --out x' "$(cat "$FAKE_LOG")"
+unset TRINETRA_PLUGIN_BIN
+for bad in 'v0.1' 'v0.1.0-rc.1' '$(touch pwned)' 'v01.0.0' $'v0.1.0\nv0.2.0' ''; do
+	printf '%s\n' "$bad" >"$root/.sdk-tool-version"
+	rc=0
+	err=$(tp version 2>&1) || rc=$?
+	assert_eq "pin-rc-$bad" 1 "$rc"
+	assert_eq "pin-msg-$bad" '.sdk-tool-version is not a vX.Y.Z version' "$err"
+done
+test ! -e pwned
 
 split_tag net-v2-v1.0.0
 assert_eq id1 net-v2 "$tag_id"

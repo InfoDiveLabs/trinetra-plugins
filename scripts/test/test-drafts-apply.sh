@@ -53,7 +53,7 @@ assert_eq notes "$stub_note
 $stub_note
 
 trinetra-build: $want_sha
-trinetra-source: $S1" "$(cat "$FAKE_LOG.notes")"
+trinetra-source-v2: $S1" "$(cat "$FAKE_LOG.notes")"
 
 setup net
 state net-v1.0.0 '{"isDraft":true,"assets":[{"name":"net-1.0.0-build.tgz"}]}'
@@ -106,7 +106,7 @@ setup net core
 run $'conflict core-v1.0.0 core 1.0.0\ncreate net-v1.0.0 net 1.0.0\n'
 assert_eq conflict-rc 1 "$rc"
 assert_eq conflict-create 1 "$(count 'release create net-v1.0.0')"
-case "$out" in *"::error::core 1.0.0 is published with different source; bump the version in Trinetra (scripts/bump-plugins.sh core)"*) ;; *) assert_eq conflict-msg error "$out" ;; esac
+case "$out" in *"::error::core 1.0.0 is published with different source; run trinetra-plugin bump plugins/core"*) ;; *) assert_eq conflict-msg error "$out" ;; esac
 
 setup net
 rm "$tmp/build/net/plugin.json"
@@ -182,4 +182,4 @@ jq '. + {origin:"registry"}' "$tmp/want/net.json" >"$tmp/want/net.json.new"
 mv "$tmp/want/net.json.new" "$tmp/want/net.json"
 run $'conflict net-v1.0.0 net 1.0.0\n'
 assert_eq conflict-registry-rc 1 "$rc"
-case "$out" in *"::error::net 1.0.0 is published with different source; bump the version in plugins/net/plugin.json"*) ;; *) assert_eq conflict-registry-msg error "$out" ;; esac
+case "$out" in *"::error::net 1.0.0 is published with different source; run trinetra-plugin bump plugins/net"*) ;; *) assert_eq conflict-registry-msg error "$out" ;; esac

@@ -97,7 +97,7 @@ prepare() {
 	notes="$work/notes-$id.txt"
 	stub="$work/stub-$id.txt"
 	printf 'Plugin %s %s, CI-signed. Awaiting maintainer co-sign: trinetra-release cosign %s\n' "$id" "$v" "$id-v$v" >"$stub"
-	printf 'Plugin %s %s, CI-signed. Awaiting maintainer co-sign: trinetra-release cosign %s\n\ntrinetra-build: %s\ntrinetra-source: %s\n' \
+	printf 'Plugin %s %s, CI-signed. Awaiting maintainer co-sign: trinetra-release cosign %s\n\ntrinetra-build: %s\ntrinetra-source-v2: %s\n' \
 		"$id" "$v" "$id-v$v" "$(sha256_file "$desired/$id.json")" "$(jq -r .source_sha256 "$desired/$id.json")" >"$notes"
 	return 0
 }
@@ -155,14 +155,10 @@ while IFS= read -r line || [ -n "$line" ]; do
 		fi
 		;;
 	conflict)
-		if [ "$(jq -r '.origin // ""' "$desired/$id.json" 2>/dev/null || true)" = registry ]; then
-			fail "$id $v is published with different source; bump the version in plugins/$id/plugin.json"
-		else
-			fail "$id $v is published with different source; bump the version in Trinetra (scripts/bump-plugins.sh $id)"
-		fi
+		fail "$id $v is published with different source; run trinetra-plugin bump plugins/$id"
 		;;
 	legacy)
-		echo "::notice::$tag was published before source tracking; nothing to do"
+		echo "::notice::$tag was published before digest schema 2; nothing to do"
 		;;
 	keep | signed | published) ;;
 	esac
