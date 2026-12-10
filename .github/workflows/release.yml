@@ -124,8 +124,36 @@ jobs:
           path: build.tar
           retention-days: 3
           if-no-files-found: ignore
-  apply:
+  test:
     needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.outputs.build_ids != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Test
+        env:
+          PLUGIN_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          root=$PWD
+          source scripts/lib.sh
+          [[ $PLUGIN_ID =~ $id_re ]] || { echo "invalid plugin id" >&2; exit 1; }
+          tp check "$PLUGIN_ID"
+  apply:
+    needs: [plan, build, test]
     if: ${{ !cancelled() && !inputs.dry_run && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -143,8 +171,11 @@ jobs:
         with:
           token: ${{ github.token }}
           ref: ${{ needs.plan.outputs.commit }}
+      - name: Re-runs draft nothing
+        if: ${{ github.run_attempt != '1' }}
+        run: echo "::notice::This is attempt $GITHUB_RUN_ATTEMPT; drafts come only from a run's first attempt. Start a new run with gh workflow run release.yml."
       - name: Unpack builds
-        if: ${{ needs.build.result != 'skipped' }}
+        if: ${{ github.run_attempt == '1' && needs.build.result != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -183,7 +214,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
           bash scripts/draft-plan.sh "$RUNNER_TEMP/desired" "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.plan"
       - name: Apply drafts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.run_attempt == '1' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.plan.outputs.build_ids == '')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           TRINETRA_CI_SIGNING_KEY: ${{ secrets.TRINETRA_CI_SIGNING_KEY }}

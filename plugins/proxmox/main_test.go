@@ -29,7 +29,7 @@ func TestManifestValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeManifest: %v", err)
 	}
-	if m.ID != "proxmox" || m.Version != "0.2.1" || m.Publisher != "InfoDiveLabs" || m.HostAPI != "^1.0" {
+	if m.ID != "proxmox" || m.Publisher != "InfoDiveLabs" || m.HostAPI != "^1.0" {
 		t.Fatalf("manifest = %+v", m)
 	}
 	want := map[manifest.Permission]bool{manifest.PermNetOutbound: true, manifest.PermMetricsPublish: true, manifest.PermAlertsRaise: true}

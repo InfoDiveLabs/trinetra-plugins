@@ -4,9 +4,11 @@ on:
 permissions:
   contents: read
 jobs:
-  plugins:
+  list:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    outputs:
+      ids: ${{ steps.list.outputs.ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -16,14 +18,64 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - name: Check changed plugins
+      - id: list
+        name: List changed plugins
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           root=$PWD
           source scripts/lib.sh
-          tp check --changed --base "$BASE_SHA"
+          tp check --changed --list --base "$BASE_SHA" > "$RUNNER_TEMP/ids"
+          while IFS= read -r id || [ -n "$id" ]; do
+            [[ $id =~ $id_re ]] || { echo "list produced an invalid plugin id" >&2; exit 1; }
+          done < "$RUNNER_TEMP/ids"
+          ids=$(jq -Rsc 'split("\n") | map(select(. != ""))' "$RUNNER_TEMP/ids")
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+  check:
+    name: check (${{ matrix.id }})
+    needs: list
+    if: needs.list.outputs.ids != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.list.outputs.ids) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Check the plugin
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PLUGIN_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          root=$PWD
+          source scripts/lib.sh
+          [[ $PLUGIN_ID =~ $id_re ]] || { echo "invalid plugin id" >&2; exit 1; }
+          tp check --base "$BASE_SHA" "$PLUGIN_ID"
+  plugins:
+    needs: [list, check]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every plugin job passed
+        env:
+          LIST: ${{ needs.list.result }}
+          CHECK: ${{ needs.check.result }}
+          IDS: ${{ needs.list.outputs.ids }}
+        run: |
+          set -euo pipefail
+          [ "$LIST" = success ]
+          if [ "$IDS" = '[]' ]; then [ "$CHECK" = skipped ]; else [ "$CHECK" = success ]; fi
   scaffold:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -74,5 +126,6 @@ jobs:
           set -euo pipefail
           root=$PWD
           source scripts/lib.sh
-          tp new scratchplugin
+          tp new scratchplugin --maintainer "$GITHUB_REPOSITORY_OWNER"
+          tp codeowners --check
           tp check scratchplugin

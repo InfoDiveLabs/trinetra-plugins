@@ -30,7 +30,7 @@ Repository settings, done once:
 - Environment `registry`, deployments limited to the `main` branch, with two secrets:
   - `TRINETRA_CI_SIGNING_KEY`: the release CI key's seed (the same value as the Trinetra repo's `release` environment).
   - `TRINETRA_POINTER_SIGNING_KEY`: the release pointer key's seed (the same value as the Trinetra repo's `channels` environment).
-- Branch protection on `main`: pull requests required, `pr` checks required.
+- Branch protection on `main`: pull requests required; the required status checks are exactly `plugins` and `scaffold`, with "Require branches to be up to date" on. Never add a `check (<id>)` leg: the set of legs changes with every pull request.
 - CODEOWNERS enforcement on `main` ("Require review from Code Owners") is not on yet: with a single maintainer it would block every merge. Turn it on when a second maintainer joins, so each plugin's maintainers review its changes.
 - Private vulnerability reporting on, so the `security_contact` URL in `meta.json` works.
 - Recommended, in the Trinetra repository: a tag ruleset that restricts creating, moving and deleting `v*` tags to maintainers. The `apply` job builds its signing tool from the latest published Trinetra release, so this closes the gap at its source.
@@ -48,7 +48,7 @@ Maintainer machine:
 
 ## Reviewing a plugin pull request
 
-`pr.yml` runs `trinetra-plugin check --changed --base <base>` (module, manifest, lint, capabilities, ownership, imports, tests, build and the version bump rule) and checks that `.github/CODEOWNERS` is current and the handbook in `docs/` still names every permission. The review is about what CI cannot judge:
+`pr.yml` runs `list` → `check (<id>)` → `plugins`. `list` runs `trinetra-plugin check --changed --list --base <base>` to name the changed plugins (every plugin when a shared input such as `.go-version` or `.sdk-tool-version` changed). One `check (<id>)` job per name runs `trinetra-plugin check --base <base> <id>` (module, manifest, lint, capabilities, ownership including the placeholder maintainer, imports, tests, build and the version bump rule). `plugins` passes only when `list` passed and every leg passed, or there were no legs because nothing changed. `scaffold` checks that `.github/CODEOWNERS` is current, that the handbook in `docs/` still names every permission and that a freshly scaffolded plugin passes `check`. The review is about what CI cannot judge:
 
 - **Permissions match the code.** Every permission in `plugin.json` has a one-line reason in the plugin README, and the code uses it. Ask for anything broader than the features need to be dropped.
 - **Network use is declared.** No outbound connection without `net.outbound`, and the README says where data goes.
@@ -72,18 +72,20 @@ One `release.yml` run does everything that is due. A run starts on every merge t
 4. That run packages each architecture of every co-signed draft, refuses any whose two signatures do not verify against the release keys, publishes the releases, and signs a new `index.json` and `capabilities.json` with the pointer key.
 5. Check it: `gh release view index` shows a fresh `index.json`, and a host running a release build lists the version as verified with `trinetra plugin catalog`.
 
-Every run is safe to repeat, cancel or run twice. If a run is lost or fails, start another:
+Every run is safe to repeat, cancel or run twice. If a run is lost or fails, start another. Never use "Re-run all jobs" or "Re-run failed jobs" on a `release` run. A re-run opens new `build` windows, and a runtime token that plugin code took in the first attempt's `test` jobs may still be valid then, so it could plant a build. `apply` therefore drafts only from a run's first attempt: on a re-run it skips unpacking and drafting and prints a notice to start a new run.
 
 ```
 gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins
 ```
 
-To see what a run would do without writing anything, run it with `dry_run` set: `gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins -f dry_run=true`. It runs `plan` and `build` and prints the plan in the job summary. It never reaches `apply`, so it needs no keys.
+To see what a run would do without writing anything, run it with `dry_run` set: `gh workflow run release.yml -R InfoDiveLabs/trinetra-plugins -f dry_run=true`. It runs `plan`, `build` and `test` and prints the plan in the job summary. It never reaches `apply`, so it needs no keys.
 
 ### What the run does
 
 - `plan` has no signing keys. It reads every `plugins/*/plugin.json` in the pushed commit, lists all registry releases, and prints the draft plan and the sweep plan to the job summary. It also resolves the Trinetra release the signing tool comes from (see below).
-- `build` has a read-only token and no environment. It is the only job that runs plugin code: `trinetra-plugin check --out` for each plugin the plan names, at the version in `.sdk-tool-version`.
+- `build` has a read-only token and no environment. It runs no plugin code: `trinetra-plugin check --build-only --out` for each plugin the plan names, at the version in `.sdk-tool-version`, builds the binaries from a pristine copy and runs no tests, no vet and no embedded-manifest run. Each plugin is built in its own job and uploads one artifact.
+- `test` starts after every `build` job has finished. It is the only job that runs plugin code: the full `trinetra-plugin check <id>`, with a read-only token, and it uploads nothing.
+- `apply` takes a build only when its `build (<id>)` job succeeded, the artifact was created inside that job's run window, and `test (<id>)` succeeded and started after the build finished. If any `test` job did not succeed, it drafts nothing in that run. If a plugin's tests fail only on `main`, revert that plugin's change in a pull request so the other plugins draft again.
 - `apply` runs in the `registry` environment. The drafts step holds the CI key, and the sweep step holds the pointer key. It still builds `trinetra-registry` (sign, package, index, catalog) from the latest co-signed Trinetra release, so the code that holds the keys keeps the provenance of a Trinetra release.
 - The sweep re-signs the index when there are new packages, when the run did not come from the daily schedule (push or dispatch, so revocations and catalog changes ship at once), or when the current index is more than 6 days old. `FORCE_INDEX` is set to `1` on every non-scheduled run. The index lifetime stays 21 days.
 

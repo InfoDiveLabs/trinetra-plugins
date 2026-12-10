@@ -40,13 +40,15 @@ plugins/diskwatch/
   README.md          what the plugin does, with a generated permissions block
 ```
 
-`--publisher` fills `publisher` in `plugin.json`, and `--maintainer` fills `maintainers` in `meta.json`. Use your GitHub login: maintainers review later changes to the plugin. A CODEOWNERS line counts only for people with write access to this repository; until you have it, core maintainers review your changes. Then add your plugin to the generated `.github/CODEOWNERS` (this works from anywhere in the checkout):
+`--publisher` fills `publisher` in `plugin.json`, and `--maintainer` fills `maintainers` in `meta.json` and regenerates `.github/CODEOWNERS` with your plugin in it. Use your GitHub login: maintainers review later changes to the plugin. A CODEOWNERS line counts only for people with write access to this repository; until you have it, core maintainers review your changes.
+
+Without `--maintainer`, `new` writes a placeholder login and leaves `.github/CODEOWNERS` alone. `check` fails while `meta.json` holds the placeholder. Set a real login in `meta.json`, then regenerate the file (this works from anywhere in the checkout):
 
 ```
 trinetra-plugin codeowners
 ```
 
-The pull request check fails while that file is stale or while `meta.json` still holds the placeholder login.
+Run it again whenever you edit `maintainers`: the pull request check fails while `.github/CODEOWNERS` is stale.
 
 Each plugin is its own Go module. Do not add a `go.work`, a `replace` or other dependencies: a plugin imports only the standard library, the SDK and its own packages (for example `internal/`).
 
@@ -349,7 +351,7 @@ trinetra-plugin check --sdk-dir ~/src/trinetra/sdk
 - `plugin.json` embedded with `go:embed` and passed as `Options.Manifest`.
 - Smallest permission set that works, each with a `permission_reasons` entry.
 - README permissions block written by `trinetra-plugin fmt`.
-- A real login in `meta.json` and `.github/CODEOWNERS` regenerated with `trinetra-plugin codeowners`.
+- A real login in `meta.json` (`check` fails on the placeholder) and `.github/CODEOWNERS` current (`new --maintainer <login>` regenerates it, or run `trinetra-plugin codeowners`).
 - Every host call and goroutine honors the context passed to `Run` or the handler, so shutdown is prompt.
 - Secrets use `format: secret`; never log them.
 - Defaults for every optional setting, so a fresh install runs.

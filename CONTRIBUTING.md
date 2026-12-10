@@ -7,7 +7,6 @@ The [plugin handbook](docs/README.md) explains every step. Start with the [autho
 ```
 go install github.com/InfoDiveLabs/trinetra/sdk/cmd/trinetra-plugin@latest
 trinetra-plugin new <id> --publisher "Your Name" --maintainer <github-login>
-trinetra-plugin codeowners
 cd plugins/<id>
 trinetra-plugin test
 trinetra-plugin check --base origin/main
@@ -28,8 +27,8 @@ Manifest (`plugin.json`, see the [manifest reference](docs/manifest-reference.md
 
 Ownership:
 
-- [ ] `meta.json` names you (a GitHub login) in `maintainers`, and a `security_contact`.
-- [ ] `.github/CODEOWNERS` is regenerated with `trinetra-plugin codeowners`.
+- [ ] `meta.json` names you (a GitHub login) in `maintainers`, and a `security_contact`. `check` fails while it holds the placeholder login.
+- [ ] `.github/CODEOWNERS` is current. `new --maintainer <login>` regenerates it; after you edit `meta.json`, run `trinetra-plugin codeowners`.
 
 Code:
 
