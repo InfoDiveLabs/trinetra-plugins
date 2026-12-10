@@ -21,8 +21,8 @@ Plugins are signed with the same keys as Trinetra releases, so there is no separ
 plugins/<id>/            plugin source: plugin.json, main.go, tests, optional files/
 plugins/_template/       starting point for a new plugin
 revoked.json             list of revoked plugin versions
-scripts/build-all.sh     builds, tests and hashes plugins
-.github/workflows/       pr.yml, release.yml
+scripts/                 release and CI helpers; plugin work uses trinetra-plugin
+.github/workflows/       pr.yml, release.yml, go-latest.yml
 ```
 
 Packages are release assets named `<id>-v<version>`. The index is the `index` release (`index.json` and `index.json.sig`).

@@ -33,19 +33,17 @@ Reviewers ask for a one-line reason per permission. State it in the plugin READM
 
 ## Local workflow
 
-You need a checkout of the latest published Trinetra release tag (the version CI uses) and its `trinetra-registry` tool:
+Plugin work uses the `trinetra-plugin` tool, pinned in `.sdk-tool-version`. Run it from the registry root:
 
 ```
-git clone https://github.com/InfoDiveLabs/trinetra .trinetra
-git -C .trinetra checkout <latest release tag>
-(cd .trinetra && go install ./cmd/trinetra-registry)
+tp() { go run "github.com/InfoDiveLabs/trinetra/sdk/cmd/trinetra-plugin@$(cat .sdk-tool-version)" "$@"; }
 
-trinetra-registry check -dir plugins/<id>          # validate the manifest
-scripts/build-all.sh /tmp/build <id>               # vet, test, build and hash, like CI
-sudo trinetra plugin dev /tmp/build/<id>           # run the built plugin on a local daemon
+tp new <id>                 # scaffold a plugin
+tp check <id>               # validate, vet, test and build, like CI
+tp run <id>                 # run the plugin on a local daemon
 ```
 
-`trinetra plugin dev` runs a prebuilt, hashed build directory, not source. It asks you to confirm each permission and marks the plugin as in development.
+`tp run` builds the plugin and starts it on a local Trinetra daemon. It asks you to confirm each permission and marks the plugin as in development.
 
 ## Review criteria
 
