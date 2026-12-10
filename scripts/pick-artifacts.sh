@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: scripts/pick-artifacts.sh <jobs.json> <artifacts.json>
 # Inputs are gh api --paginate output for a run's jobs and artifacts.
-# Prints "<id><TAB><artifact id>" for each build-<id> artifact whose job "build (<id>)" succeeded and which was created no later than the job completed.
+# Prints "<id><TAB><artifact id>" for each build-<id> artifact whose job "build (<id>)" succeeded and which was created no later than the job completed,
+# when job "test (<id>)" also succeeded and started no earlier than "build (<id>)" completed.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,21 +23,27 @@ rows=$(jq -r --slurpfile j "$pj" '
 	| [.[].name] | unique[]
 	| . as $n
 	| $jobs["build (" + ($n | ltrimstr("build-")) + ")"] as $job
+	| $jobs["test (" + ($n | ltrimstr("build-")) + ")"] as $test
 	| [$n,
 	   ($job.conclusion // "-"),
+	   (if $test != null and $test.conclusion == "success" and ($test.started_at // "") != ""
+	      and ($job.completed_at // "") != "" and $test.started_at >= $job.completed_at
+	    then "ok" else "-" end),
 	   (if $job == null or ($job.started_at // "") == "" or ($job.completed_at // "") == "" then []
 	    else [$a[] | select(.name == $n and (.created_at // "") >= $job.started_at and (.created_at // "") <= $job.completed_at)] end
 	    | (length | tostring), (.[0].id // "" | tostring))]
 	| @tsv
 ' "$pa")
 
-while IFS=$'\t' read -r name concl n aid; do
+while IFS=$'\t' read -r name concl tested n aid; do
 	[ -n "$name" ] || continue
 	id=${name#build-}
 	if [ "$id" = "$name" ] || ! [[ $id =~ $id_re ]]; then
 		echo "::warning::ignoring an unexpected artifact" >&2
 	elif [ "$concl" != success ]; then
 		echo "::warning::$id: its build job did not succeed; skipping" >&2
+	elif [ "$tested" != ok ]; then
+		echo "::warning::$id: its test job did not succeed; skipping" >&2
 	elif [ "$n" != 1 ]; then
 		echo "::warning::$id: not exactly one artifact from its build job's run window; skipping" >&2
 	elif ! [[ $aid =~ ^[0-9]+$ ]]; then

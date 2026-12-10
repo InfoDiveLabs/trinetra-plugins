@@ -32,8 +32,13 @@ assert_eq tp-bin 'tp check --out x' "$(cat "$FAKE_LOG")"
 mkdir -p "$tmp/want" "$tmp/b/net"
 echo '{"id":"net"}' >"$tmp/want/net.json"
 (cd / && TRINETRA_PLUGIN_BIN=$here/bin/trinetra-plugin build_plugin net "$tmp/want" "$tmp/b")
-assert_eq build-plugin-tp "tp check --out $tmp/b net" "$(cat "$FAKE_LOG")"
+assert_eq build-plugin-tp "tp check --build-only --out $tmp/b net" "$(cat "$FAKE_LOG")"
 assert_eq build-plugin-info '{"id":"net"}' "$(cat "$tmp/b/net/build-info.json")"
+rm "$tmp/b/net/build-info.json"
+rc=0
+(cd / && FAKE_TP_RC=1 TRINETRA_PLUGIN_BIN=$here/bin/trinetra-plugin build_plugin net "$tmp/want" "$tmp/b") || rc=$?
+assert_eq build-plugin-fail-rc 1 "$rc"
+assert_eq build-plugin-fail-noinfo 1 "$([ ! -e "$tmp/b/net/build-info.json" ] && echo 1)"
 unset TRINETRA_PLUGIN_BIN
 for bad in $'v0.1.0\n\n' 'v0.1' 'v0.1.0-rc.1' '$(touch pwned)' 'v01.0.0' $'v0.1.0\nv0.2.0' ''; do
 	printf '%s\n' "$bad" >"$root/.sdk-tool-version"
