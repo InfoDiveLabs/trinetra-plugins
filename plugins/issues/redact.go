@@ -14,7 +14,7 @@ import (
 const (
 	removedValue = "[removed]"
 	noFrames     = "(no Trinetra frames)"
-	minWordBytes = 4
+	minLooseWord = 4
 	maxUsers     = 64
 	maxDecode    = 4
 	minWrapPart  = 8
@@ -28,11 +28,16 @@ var (
 
 	pemRe      = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`)
 	webhookRe  = regexp.MustCompile(`(?i)((?:discord(?:app)?\.com/api/webhooks|hooks\.slack\.com/(?:services|workflows|triggers))/)[A-Za-z0-9/_-]+`)
-	tokenRe    = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*`)
+	tokenRe    = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*|\b\d{8,10}:[A-Za-z0-9_-]{35}\b|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}|ASIA[0-9A-Z]{16}`)
+	flagRe     = regexp.MustCompile(`(?i)(--(?:password|passwd|pass|token|secret|api-key|apikey|auth-token)(?:[ \t]+|=))([^\s"'-][^\s"']*)`)
+	gitSSHRe   = regexp.MustCompile(`(?i)\bgit@github\.com:([^\s"'<>]+)`)
+	hostOpRe   = regexp.MustCompile(`(?i)\b(lookup|connect to host|dial (?:tcp|udp|ip)[46]?)([ \t]+)([A-Za-z0-9_][A-Za-z0-9_.-]*)`)
+	ipPrefixRe = regexp.MustCompile(`\[ip\]/\d{1,2}\b`)
+	searchQRe  = regexp.MustCompile(`^q=[0-9a-f]{12}$`)
 	authzRe    = regexp.MustCompile(`(?i)\b((?:proxy-)?authorization"?[ \t]*[:=][ \t]*"?)(?:(bearer|basic|token|digest|negotiate|apikey|key|bot)([ \t]+))?([^\s"'<>,]+)`)
 	authRe     = regexp.MustCompile(`(?i)\b(bearer|basic)((?:[ \t]|%20|\+)+)([A-Za-z0-9._~+/-]+=*)`)
 	headerRe   = regexp.MustCompile(`(?i)\b(x-[a-z0-9-]*(?:key|token|secret|auth|signature|session)[a-z0-9-]*|cookie|set-cookie)(:[ \t]*)([^\r\n]+)`)
-	secretKVRe = regexp.MustCompile(`(?i)((?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|session[_-]?id|cookie)[A-Za-z0-9_.-]*|\b(?:pass|pwd|auth)\b)(["']?[ \t]*[:=][ \t]*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s"'&<>]+)`)
+	secretKVRe = regexp.MustCompile(`(?i)((?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|session[_-]?id|cookie)[A-Za-z0-9_.-]*|(?:\b|_)(?:pass|pwd|auth)\b)(["']?[ \t]*[:=][ \t]*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s"'&<>]+)`)
 	queryRe    = regexp.MustCompile(`(?i)([?&;](?:code|sig|signature|key|token|secret|auth|state|apikey|api_key|access_token|client_secret|password|pass|pwd)=)([^&\s"'#<>]+)`)
 	userinfoRe = regexp.MustCompile(`([A-Za-z0-9._~-]+):([^\s@/"'<>]+)@`)
 	hexRe      = regexp.MustCompile(`[0-9A-Fa-f]{32,}`)
@@ -44,7 +49,7 @@ var (
 	ip6BrRe = regexp.MustCompile(`\[((?:[0-9A-Fa-f]{1,4}|:)(?::[0-9A-Fa-f]{0,4}){1,7}(?:\.\d{1,3}){0,3})(?:%[0-9A-Za-z._~-]+)?\](?::\d{1,5})?`)
 	ip6Re   = regexp.MustCompile(`((?:[0-9A-Fa-f]{1,4}|:)(?::[0-9A-Fa-f]{0,4}){1,7}(?:\.\d{1,3}){0,3})(%[0-9A-Za-z_~-]+)?`)
 	ip4BrRe = regexp.MustCompile(`\[\d{1,3}(?:\.\d{1,3}){3}\](?::\d{1,5})?`)
-	ip4Re   = regexp.MustCompile(`\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2}\b|:\d{1,5}\b)?`)
+	ip4Re   = regexp.MustCompile(`\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5}\b)?`)
 
 	homeRe      = regexp.MustCompile(`(^|[^A-Za-z0-9_.~-])((?:/var)?/[Hh][Oo][Mm][Ee]|/Users)/([^/\s"'<>:;,()\[\]]+)(/?)`)
 	rootRe      = regexp.MustCompile(`(^|[^A-Za-z0-9_.~/-])/root\b(/?)`)
@@ -56,16 +61,16 @@ var (
 	userProseRe = regexp.MustCompile(`(?i)(?:failed password for (?:invalid user )?|for user |~)([a-z_][a-z0-9_.-]{2,31})|/var/mail/([a-z_][a-z0-9_.-]{2,31})`)
 
 	imageRe   = regexp.MustCompile(`(?i)((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|localhost)(?::\d{1,5})?/)?([a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*)(:[a-z0-9_][a-z0-9_.-]{0,127})?(@sha256:(?:[0-9a-f]{64}|\[token\]))?`)
-	kwImageRe = regexp.MustCompile(`(?i)\b(pull|image|for|manifest|repository)([ \t]+"?)([a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)+(?::[a-z0-9_][a-z0-9_.-]{0,127})?(?:@sha256:(?:[0-9a-f]{64}|\[token\]))?)`)
+	kwImageRe = regexp.MustCompile(`(?i)\b(pull|image|for|from|manifest|repository)(:?[ \t]+"?|:"?)([a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)+(?::[a-z0-9_][a-z0-9_.-]{0,127})?(?:@sha256:(?:[0-9a-f]{64}|\[token\]))?)`)
 
-	hostKVRe    = regexp.MustCompile(`(?i)\b(host(?:name)?|node(?:_?(?:id|name))?|server|peer|remote(?:_?addr)?|addr(?:ess)?|container(?:_?name)?|image|project|unit|target|instance)([=:])([^\s"'&,;)}<>\[\]]+)`)
+	hostKVRe    = regexp.MustCompile(`(?i)\b(host(?:name)?|node(?:_?(?:id|name))?|server|peer|remote(?:_?addr)?|addr(?:ess)?|container(?:_?name)?|image|project|unit|target|instance)(=|:[ \t]*)([^\s"'&,;)}<>\[\]]+)`)
 	hostQuoteRe = regexp.MustCompile(`(?i)\b(host(?:name)?|node(?:_?(?:id|name))?|server|peer|remote(?:_?addr)?|addr(?:ess)?|container(?:_?name)?|image|project|unit|target|instance)("?\s*[:=]\s*")([^"]*)"`)
 	placeTokRe  = regexp.MustCompile(`^(?:host|name)-\d+$`)
 	placeholdRe = regexp.MustCompile(`^(?:(?:host|name)-\d+(?::\d+)?|\[[a-z]+\](?::\d+)?)$`)
 	plainValRe  = regexp.MustCompile(`^(?::?\d[\d.]*|v\d[\d.]*|.{1,2})$`)
 
 	fqdnRe       = regexp.MustCompile(`[\p{L}\p{N}_][\p{L}\p{N}_-]*(?:\.[\p{L}\p{N}_][\p{L}\p{N}_-]*)*\.\p{L}{2,24}`)
-	goIdentRe    = regexp.MustCompile(`^[a-z][a-z0-9]*\.[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$`)
+	goIdentRe    = regexp.MustCompile(`^[a-z][a-z0-9]*\.(?:[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*|[A-Z][A-Z0-9]+)$`)
 	methodRe     = regexp.MustCompile(`^[A-Z][A-Za-z]{0,40}\.[A-Z][A-Za-z]{1,40}$`)
 	versionRe    = regexp.MustCompile(`^v?\d+(?:\.\d+)*$`)
 	fieldValueRe = regexp.MustCompile(`^[A-Za-z0-9._ -]{1,64}$`)
@@ -96,6 +101,10 @@ var protected = wordSet("trinetra infodivelabs trinetra-plugins trinetra-plugin 
 	"sync syscall testing text time unicode unique unsafe http json exec signal filepath atomic netip x509 rand " +
 	"main root admin home")
 
+var never = wordSet("trinetra infodivelabs ghcr.io")
+
+var tagKeys = wordSet("plugin version go sdk state tcp udp unix http https status code exit line port step attempt retry time v api")
+
 var fieldKeys = wordSet("kind verb exit_code signal elapsed_ms timeout_ms restarts plugin_version call")
 
 func wordSet(s string) map[string]bool {
@@ -114,7 +123,11 @@ type rule struct {
 var prefilter = map[*regexp.Regexp]func(string) bool{
 	pemRe:       has("-----BEGIN"),
 	webhookRe:   hasFold("discord", "hooks.slack.com"),
-	tokenRe:     has("gh", "xox", "AKIA", "eyJ"),
+	tokenRe:     has("gh", "xox", "AKIA", "eyJ", "glpat-", "_live_", "_test_", "ASIA", ":"),
+	flagRe:      has("--"),
+	gitSSHRe:    hasFold("git@github.com:"),
+	hostOpRe:    hasFold("lookup", "connect to host", "dial "),
+	ipPrefixRe:  has("[ip]/"),
 	authzRe:     hasFold("authorization"),
 	authRe:      hasFold("bearer", "basic"),
 	headerRe:    hasFold("x-", "cookie"),
@@ -188,16 +201,14 @@ func newRedactor(hosts, names []string, inputs ...string) *redactor {
 	users := 0
 	for _, in := range inputs {
 		for _, u := range harvestUsers(normalize(in)) {
-			if users < maxUsers && b.add(u, "[user]") {
+			if users < maxUsers && len(u) >= 2 && b.add(u, "[user]", false) {
 				users++
 			}
 		}
 	}
 	r := b.r
 	for k := range r.place {
-		if len(k) >= minWordBytes {
-			r.words = append(r.words, k)
-		}
+		r.words = append(r.words, k)
 	}
 	sort.Slice(r.words, func(i, j int) bool {
 		if len(r.words[i]) != len(r.words[j]) {
@@ -224,9 +235,9 @@ func nameKey(s string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
 }
 
-func (b *builder) add(k, p string) bool {
+func (b *builder) add(k, p string, operator bool) bool {
 	k = nameKey(k)
-	if k == "" || protected[k] || placeTokRe.MatchString(k) || strings.ContainsAny(k, "[]~ \t") {
+	if k == "" || never[k] || (!operator && protected[k]) || placeTokRe.MatchString(k) || strings.ContainsAny(k, "[]~ \t") {
 		return false
 	}
 	b.r.exact[k] = true
@@ -239,8 +250,8 @@ func (b *builder) add(k, p string) bool {
 
 func (b *builder) host(h string) {
 	k := nameKey(h)
-	if k == "" || protected[k] || b.r.place[k] != "" {
-		b.r.exact[k] = k != "" && !protected[k]
+	if k == "" || never[k] || b.r.place[k] != "" {
+		b.r.exact[k] = k != "" && !never[k]
 		return
 	}
 	first, _, dotted := strings.Cut(k, ".")
@@ -257,16 +268,16 @@ func (b *builder) host(h string) {
 		b.nHost++
 		p = "host-" + strconv.Itoa(b.nHost)
 	}
-	b.add(k, p)
+	b.add(k, p, true)
 	if dotted && strings.IndexFunc(first, unicode.IsLetter) >= 0 {
-		b.add(first, p)
+		b.add(first, p, true)
 	}
 }
 
 func (b *builder) name(n string) {
 	k := nameKey(n)
-	if k == "" || protected[k] || b.r.place[k] != "" {
-		b.r.exact[k] = k != "" && !protected[k]
+	if k == "" || never[k] || b.r.place[k] != "" {
+		b.r.exact[k] = k != "" && !never[k]
 		return
 	}
 	if strings.HasPrefix(k, "ghcr.io/infodivelabs/") {
@@ -274,7 +285,12 @@ func (b *builder) name(n string) {
 	}
 	b.nName++
 	p := "name-" + strconv.Itoa(b.nName)
-	b.add(k, p)
+	b.add(k, p, true)
+	for _, suf := range []string{".service", ".timer", ".mount", ".socket", ".path", ".target", ".slice", ".scope"} {
+		if base, ok := strings.CutSuffix(k, suf); ok {
+			b.add(base, p, true)
+		}
+	}
 	if !strings.ContainsAny(k, "/:@") {
 		return
 	}
@@ -285,15 +301,15 @@ func (b *builder) name(n string) {
 	parts := strings.Split(ref, "/")
 	if len(parts) > 1 && (strings.ContainsAny(parts[0], ".:") || parts[0] == "localhost") {
 		reg, _, _ := strings.Cut(parts[0], ":")
-		b.add(reg, p)
+		b.add(reg, p, false)
 		if first, _, ok := strings.Cut(reg, "."); ok {
-			b.add(first, p)
+			b.add(first, p, false)
 		}
 		parts = parts[1:]
 	}
-	b.add(strings.Join(parts, "/"), p)
+	b.add(strings.Join(parts, "/"), p, false)
 	for _, c := range parts {
-		b.add(c, p)
+		b.add(c, p, false)
 	}
 }
 
@@ -367,9 +383,16 @@ func (r *redactor) unsafeFrame(fn, path string) bool {
 	last := fn[strings.LastIndex(fn, "/")+1:]
 	base := path[strings.LastIndex(path, "/")+1:]
 	s := last + " " + base
-	for _, pass := range [][]rule{tokenRules, emailRules, macRules, ipRules, r.nameRules()[:1]} {
+	for _, pass := range [][]rule{tokenRules, emailRules, macRules, ipRules} {
 		for _, ru := range pass {
-			if ru.re != nil && r.replace(s, ru) != s {
+			if r.replace(s, ru) != s {
+				return true
+			}
+		}
+	}
+	if r.known != nil {
+		for _, tok := range r.known.FindAllString(s, -1) {
+			if r.findIn(strings.Trim(tok, "._-"), true) != "" {
 				return true
 			}
 		}
@@ -671,6 +694,11 @@ var tokenRules = []rule{
 		return keepValue(s, m, 3, group(s, m, 1)+group(s, m, 2))
 	}},
 	{queryRe, func(s string, m []int) (string, bool) { return keepValue(s, m, 2, group(s, m, 1)) }},
+	{flagRe, func(s string, m []int) (string, bool) { return keepValue(s, m, 2, group(s, m, 1)) }},
+	{gitSSHRe, func(s string, m []int) (string, bool) {
+		p := strings.ToLower(group(s, m, 1))
+		return "git@github.com:[path]", p != "[path]" && (!strings.HasPrefix(p, "infodivelabs/") || strings.Contains(p, ".."))
+	}},
 	{userinfoRe, func(s string, m []int) (string, bool) {
 		return "[user]:[token]@", !strings.EqualFold(s[m[1]:min(len(s), m[1]+7)], "sha256:")
 	}},
@@ -746,11 +774,18 @@ var urlRules = []rule{{urlRe, func(s string, m []int) (string, bool) {
 		rp = "/[path]"
 	}
 	if low == "github.com" {
-		lp := strings.ToLower(path)
-		if path == "" || lp == "/infodivelabs" || strings.HasPrefix(lp, "/infodivelabs/") || path == "/[path]" {
+		if path == "" || path == "/[path]" {
 			return "", false
 		}
-		return scheme + "://" + auth + rp + tail, true
+		p, q, hasQ := strings.Cut(path, "?")
+		lp := strings.ToLower(p)
+		if (lp != "/infodivelabs" && !strings.HasPrefix(lp, "/infodivelabs/")) || strings.Contains(p, "..") {
+			return scheme + "://" + auth + rp + tail, true
+		}
+		if !hasQ || q == "[query]" || searchQRe.MatchString(q) {
+			return "", false
+		}
+		return scheme + "://" + auth + p + "?[query]" + tail, true
 	}
 	if auth == "[host]" && (path == "" || path == "/[path]") {
 		return "", false
@@ -759,7 +794,10 @@ var urlRules = []rule{{urlRe, func(s string, m []int) (string, bool) {
 }}}
 
 var emailRules = []rule{{emailRe, func(s string, m []int) (string, bool) {
-	_, domain, _ := strings.Cut(s[m[0]:m[1]], "@")
+	local, domain, _ := strings.Cut(s[m[0]:m[1]], "@")
+	if local == "git" && strings.EqualFold(domain, "github.com") && strings.HasPrefix(s[m[1]:], ":") {
+		return "", false
+	}
 	first, _, _ := strings.Cut(strings.ToLower(domain), ".")
 	if strings.HasPrefix(first, "sha") && len(first) > 3 && strings.Trim(first[3:], "0123456789") == "" {
 		return "", false
@@ -797,6 +835,7 @@ var ipRules = []rule{
 		p, n := runeBefore(s, m[0]), runeAfter(s, m[1])
 		return "[ip]", !unicode.IsDigit(p) && !unicode.IsDigit(n)
 	}},
+	{ipPrefixRe, func(s string, m []int) (string, bool) { return "[ip]", runeAfter(s, m[1]) != '.' }},
 }
 
 func isIPv6(s string) bool {
@@ -854,12 +893,15 @@ func (r *redactor) imageRules() []rule {
 				return "[image]", true
 			case strings.Contains(path, "/"):
 				return "[image]", tag != ""
-			case tag == "" || r.place[lp] != "" || placeTokRe.MatchString(lp) || strings.HasPrefix(lp, "trinetra") || !unicode.IsLetter(rune(lp[0])):
+			case tag == "" || r.place[lp] != "" || placeTokRe.MatchString(lp) || tagKeys[lp] || strings.HasPrefix(lp, "trinetra") || !unicode.IsLetter(rune(lp[0])):
 				return "", false
 			}
 			t := strings.ToLower(tag[1:])
+			if t == "latest" {
+				return "[image]", true
+			}
 			numeric := strings.Trim(t, "0123456789") == ""
-			return "[image]", t == "latest" || strings.ContainsAny(t, ".-") || (numeric && strings.ContainsAny(path, "-."))
+			return "[image]", t[0] >= '0' && t[0] <= '9' && (!numeric || strings.ContainsAny(path, "-."))
 		}},
 	}
 }
@@ -887,7 +929,7 @@ func (r *redactor) nameRules() []rule {
 		if r.insideProtectedRef(s, m[0]) {
 			return "", false
 		}
-		p := r.findIn(core)
+		p := r.findIn(core, false)
 		if p == "" {
 			return "", false
 		}
@@ -912,7 +954,15 @@ func (r *redactor) nameRules() []rule {
 		}
 		return host(s, m)
 	}
-	return []rule{known, {hostKVRe, kind}, {hostQuoteRe, kind}}
+	op := func(s string, m []int) (string, bool) {
+		v := group(s, m, 3)
+		core := strings.TrimRight(v, ".")
+		if core == "" || placeTokRe.MatchString(core) || never[strings.ToLower(core)] {
+			return "", false
+		}
+		return group(s, m, 1) + group(s, m, 2) + "[host]" + v[len(core):], true
+	}
+	return []rule{known, {hostKVRe, kind}, {hostQuoteRe, kind}, {hostOpRe, op}}
 }
 
 func (r *redactor) insideProtectedRef(s string, at int) bool {
@@ -922,9 +972,12 @@ func (r *redactor) insideProtectedRef(s string, at int) bool {
 	return strings.Contains(word, "github.com/infodivelabs/") || strings.Contains(word, "ghcr.io/infodivelabs/")
 }
 
-func (r *redactor) findIn(tok string) string {
+func (r *redactor) findIn(tok string, stack bool) string {
 	low := strings.ToLower(tok)
 	for _, w := range r.words {
+		if stack && protected[w] {
+			continue
+		}
 		for off := 0; off < len(low); {
 			i := strings.Index(low[off:], w)
 			if i < 0 {
@@ -937,8 +990,8 @@ func (r *redactor) findIn(tok string) string {
 			}
 			if b < len(low) {
 				c := rune(low[b])
-				endsDigit := w[len(w)-1] >= '0' && w[len(w)-1] <= '9'
-				if !strings.ContainsRune("._-", c) && !(c >= '0' && c <= '9' && !endsDigit) {
+				loose := len(w) >= minLooseWord && !(w[len(w)-1] >= '0' && w[len(w)-1] <= '9')
+				if !strings.ContainsRune("._-", c) && !(c >= '0' && c <= '9' && loose) {
 					continue
 				}
 			}
@@ -974,7 +1027,7 @@ var fqdnRules = []rule{{fqdnRe, func(s string, m []int) (string, bool) {
 		}
 		break
 	}
-	if low == "github.com" || vocabulary[low] || goIdentRe.MatchString(name) || methodRe.MatchString(name) {
+	if low == "github.com" || vocabulary[low] || strings.HasPrefix(low, "trinetra") || goIdentRe.MatchString(name) || methodRe.MatchString(name) {
 		return "", false
 	}
 	return "[host]" + keep, true

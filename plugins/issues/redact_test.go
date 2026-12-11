@@ -73,7 +73,7 @@ var redactTable = []struct{ in, want string }{
 	{"ssh [10.0.0.5]:22", "ssh [ip]"},
 	{"write ip6 ::->2001:db8::1: sendto: no route to host", "write ip6 [ip]->[ip]: sendto: no route to host"},
 	{"ping fe80::5054:ff:feab:cdef: timeout", "ping [ip]: timeout"},
-	{"lookup x on fe80::1: no route", "lookup x on [ip]: no route"},
+	{"lookup x on fe80::1: no route", "lookup [host] on [ip]: no route"},
 	{"bind ::1: in use", "bind [ip]: in use"},
 	{"error:2001:db8::1 bad", "error:[ip] bad"},
 	{"zone fe80::1%ab12 down", "zone [ip] down"},
@@ -120,6 +120,26 @@ var redactTable = []struct{ in, want string }{
 	{"broker errors.read refused", "broker errors.read refused"},
 	{"rpc Plugin.Errors: rate limited", "rpc Plugin.Errors: rate limited"},
 
+	{"dial tcp: lookup qwdb on 10.9.8.1:53: no such host", "dial tcp: lookup [host] on [ip]: no such host"},
+	{"hostname: qwbox3", "hostname: [host]"},
+	{"server: qwbox5", "server: [host]"},
+	{"dial tcp qwbox7:5432: connect: connection refused", "dial tcp [host]:5432: connect: connection refused"},
+	{"ssh: connect to host qwbox9 port 22", "ssh: connect to host [host] port 22"},
+	{"component plugin:error-journal failed", "component plugin:error-journal failed"},
+	{"version:0.8.0-beta.2 go:1.27.5 sdk:v0.3.0 state:in-progress tcp:connection-refused", "version:0.8.0-beta.2 go:1.27.5 sdk:v0.3.0 state:in-progress tcp:connection-refused"},
+	{"route 10.9.8.7/10.9.8.6", "route [ip]/[ip]"},
+	{"bot " + fakeToken("MTIzNDU2Nzg5Og==") + fakeToken("QUFIZHFUY3ZDSDF2R1dKeGZTZW9mU0FzMEs1UEFMRHNhdzA=") + " rejected", "bot [token] rejected"},
+	{"SMTP_PASS=x1 REDIS_AUTH=x2 PG_PWD=x3", "SMTP_PASS=[token] REDIS_AUTH=[token] PG_PWD=[token]"},
+	{"run --password hunter2 now", "run --password [token] now"},
+	{"keys " + fakeToken("Z2xwYXQt") + fakeToken("YWJjZGVmZ2hpajAxMjM0NTY3ODk=") + " " + fakeToken("c2tfbGl2ZV8=") + fakeToken("YWJjZGVmZ2hpajAxMjM0NTY3ODlhYmNk") + " " + fakeToken("QVNJQQ==") + fakeToken("SU9TRk9ETk43RVhBTVBMRQ=="), "keys [token] [token] [token]"},
+	{"Pulling from qwuser/qwrepo", "Pulling from [image]"},
+	{"No such image: qwuser/qwrepo", "No such image: [image]"},
+	{"image:registry.qwcorp.io/qwteam/qwapp:1.2", "image:[image]"},
+	{"https://github.com/InfoDiveLabs/trinetra/issues/1?x=qwsecretvalue99", "https://github.com/InfoDiveLabs/trinetra/issues/1?[query]"},
+	{"https://github.com/InfoDiveLabs/trinetra/issues?q=3fa9c1d2e4b7", "https://github.com/InfoDiveLabs/trinetra/issues?q=3fa9c1d2e4b7"},
+	{"https://github.com/InfoDiveLabs/../qwcorp/repo", "https://github.com/[path]"},
+	{"git@github.com:qwcorp/infra.git", "git@github.com:[path]"},
+	{"read io.EOF from trinetra_0.8.0_linux_amd64.tar.gz", "read io.EOF from trinetra_0.8.0_linux_amd64.tar.gz"},
 	{"50%ab done", "50%ab done"},
 	{"addr 192&#46;168&#46;1&#46;20", "addr [ip]"},
 	{"addr 10\\x2e0\\x2e0\\x2e5", "addr [ip]"},
@@ -413,24 +433,45 @@ func TestHostNumberingIsFirstSeen(t *testing.T) {
 	}
 }
 
-func TestShortNamesNotMatchedAsWords(t *testing.T) {
-	r := newRedactor([]string{"h1", "app"}, []string{"db"})
-	in := "mounted sdb1, db is slow on h1 app"
-	if got := r.text(in); got != in {
-		t.Errorf("text = %q, want unchanged", got)
+func TestOperatorNamesAlwaysRedacted(t *testing.T) {
+	inputs := []string{"/home/bob/x: bob has no access; /home/pi/.ssh: pi denied", "/home/admin/x"}
+	r := newRedactor([]string{"pve", "nas", "proxmox", "registry", "core", "home.lan", "trinetra", "daemon"},
+		[]string{"db", "app", "qwbackup.service", "infodivelabs"}, inputs...)
+	cases := []struct{ in, want string }{
+		{"node pve unreachable; nas:445 timeout; container db exited; app restarted", "node host-1 unreachable; host-2:445 timeout; container name-1 exited; name-2 restarted"},
+		{inputs[0], "~/x: [user] has no access; ~/.ssh: [user] denied"},
+		{"host proxmox down; registry unreachable; ssh home; core:22", "host host-3 down; host-4 unreachable; ssh host-6; host-5:22"},
+		{"mounted sdb1, db is slow; PVE and Nas", "mounted sdb1, name-1 is slow; host-1 and host-2"},
+		{"unit qwbackup failed; qwbackup.service: exited; restart qwbackup", "unit name-3 failed; name-3: exited; restart name-3"},
+		{"trinetra restarted by infodivelabs; admin logged in", "trinetra restarted by infodivelabs; admin logged in"},
 	}
-	for _, v := range []string{"db", "DB", "h1", "app"} {
+	for _, tc := range cases {
+		if got := r.text(tc.in); got != tc.want {
+			t.Errorf("text(%q)\n got %q\nwant %q", tc.in, got, tc.want)
+		}
+		if got := r.text(r.text(tc.in)); got != r.text(tc.in) {
+			t.Errorf("not idempotent: %q", got)
+		}
+	}
+	for _, v := range []string{"db", "DB", "pve", "app", "bob"} {
 		if got := r.field("kind", v); got != "[removed]" {
 			t.Errorf("field(kind, %q) = %q", v, got)
 		}
 	}
+	if got := r.stack(realTrace); got != wantTrace {
+		t.Errorf("stack:\n%s", got)
+	}
 }
 
-func TestPlaceholderNamesAreNeverLearned(t *testing.T) {
-	r := newRedactor([]string{"host", "token"}, []string{"name", "image", "path"})
-	in := "host token name image [token] [host] [image] host-1"
-	if got := r.text(in); got != in {
-		t.Errorf("got %q", got)
+func TestPlaceholderWordsStayStable(t *testing.T) {
+	r := newRedactor([]string{"host", "token"}, []string{"name", "image"})
+	got := r.text("host token name image [token] [host] [image]")
+	want := "host-1 host-2 name-1 name-2 [token] [host] [image]"
+	if got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+	if again := r.text(got); again != got {
+		t.Errorf("second pass %q", again)
 	}
 }
 
