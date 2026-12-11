@@ -48,7 +48,8 @@ func draftAction(ctx context.Context, p *pluginsdk.Plugin, req protocol.ActionRe
 	if !errIDRe.MatchString(id) {
 		return protocol.ActionResult{Message: noErrorLine}, nil
 	}
-	d, err, late := within(ctx, func() (protocol.ErrorDetail, error) { return readError(p, id) })
+	read := readError
+	d, err, late := within(ctx, func() (protocol.ErrorDetail, error) { return read(p, id) })
 	switch {
 	case late:
 		return protocol.ActionResult{Message: lateErrorLine}, nil
@@ -85,7 +86,8 @@ func openIssueAction(ctx context.Context, p *pluginsdk.Plugin, req protocol.Acti
 	if key == "" || len(key) > maxAlertKey || !utf8.ValidString(key) {
 		return protocol.ActionResult{Message: noAlertLine}, nil
 	}
-	recs, err, late := within(ctx, func() ([]protocol.AlertRecord, error) { return readAlerts(p) })
+	read := readAlerts
+	recs, err, late := within(ctx, func() ([]protocol.AlertRecord, error) { return read(p) })
 	if late {
 		return protocol.ActionResult{Message: lateAlertLine}, nil
 	}

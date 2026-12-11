@@ -36,7 +36,7 @@ labels_own:      ops,trinetra
 
 The body starts with `Redacted by the Trinetra issues plugin. Check before submitting.` and a link to search for an existing report. Then:
 
-- Trinetra version and the OS/architecture of the master.
+- Trinetra version and the OS/architecture of the master, worded "Reported from the master".
 - The component, `err_id`, count, and first and last seen times (UTC). For a plugin, its id and version.
 - The message.
 - The stack, rebuilt from Trinetra's own frames only: functions under `github.com/InfoDiveLabs/trinetra/` or `github.com/InfoDiveLabs/trinetra-plugins/`, with the file path from `internal/`, `sdk/`, `cmd/` or `plugins/` on, and the line number. No other stack text is copied.

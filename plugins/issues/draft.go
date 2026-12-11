@@ -298,7 +298,7 @@ func errorList(d protocol.ErrorDetail, env protocol.ErrorEnv, component string, 
 	}
 	list := []string{"Trinetra " + clean(env.Version)}
 	if env.OS != "" || env.Arch != "" {
-		list = append(list, clean(env.OS+"/"+env.Arch))
+		list = append(list, "Reported from the master ("+clean(env.OS+"/"+env.Arch)+")")
 	}
 	if env.Isolation != "" {
 		list = append(list, "isolation: "+clean(env.Isolation))

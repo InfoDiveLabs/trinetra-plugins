@@ -274,9 +274,13 @@ func TestAlertReadStaysInBudget(t *testing.T) {
 	h.Start(p)
 	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
 	defer cancel()
+	start := time.Now()
 	res, _ := openIssueAction(ctx, p, protocol.ActionRequest{Params: map[string]string{"target": "k"}})
-	if res.OK {
+	if res.OK || res.Message != "The alert could not be read in time." {
 		t.Errorf("result %+v", res)
+	}
+	if took := time.Since(start); took >= 800*time.Millisecond {
+		t.Errorf("took %v", took)
 	}
 }
 

@@ -531,7 +531,7 @@ func TestPluginLineOnlyForPluginComponents(t *testing.T) {
 		"own":      ownErrorDraft("acme/infra", d, testEnv, "n", nil),
 	} {
 		p := parseDraft(t, raw)
-		want := "- Trinetra 0.8.0-beta.2\n- linux/amd64\n- isolation: jailed\n- component: plugin:containers\n- err_id: 3fa9c1d2e4b7\n- count: 2\n" +
+		want := "- Trinetra 0.8.0-beta.2\n- Reported from the master (linux/amd64)\n- isolation: jailed\n- component: plugin:containers\n- err_id: 3fa9c1d2e4b7\n- count: 2\n" +
 			"- first seen: 2025-12-10T20:53:20Z\n- last seen: 2025-12-11T10:46:40Z\n- plugin: containers 0.4.1\n"
 		if !strings.Contains(p.body, want) {
 			t.Errorf("%s: body:\n%s", name, p.body)
