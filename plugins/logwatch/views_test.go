@@ -85,14 +85,14 @@ func TestRulesTable(t *testing.T) {
 			t.Errorf("state text %q has a container name", row[2].Text)
 		}
 	}
-	if one[3].Text != "3" || one[4].Text != "03:04:05 UTC" || !pat[4].Empty || pat[3].Text != "1" {
+	if one[3].Text != "3" || one[4].Text != "2 Jan 03:04:05 UTC" || !pat[4].Empty || pat[3].Text != "1" {
 		t.Errorf("matches/last = %+v %+v %+v", one[3], one[4], pat[4])
 	}
 	if one[5].Text != "ERROR" {
 		t.Errorf("pattern = %+v", one[5])
 	}
 	last := ws[len(ws)-1]
-	if last.Kind != protocol.WidgetLink || last.Variant != "compact" || last.Title != "See firing alerts" || last.Link.Links[0].URL != pluginsdk.RefCore("alerts") {
+	if last.Kind != protocol.WidgetLink || last.Variant != "compact" || last.Title != "" || last.Link.Links[0].Label != "Open Alerts" || last.Link.Links[0].URL != pluginsdk.RefCore("alerts") {
 		t.Errorf("alerts link = %+v", last)
 	}
 }

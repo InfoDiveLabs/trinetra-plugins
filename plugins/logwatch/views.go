@@ -89,7 +89,7 @@ func RulesPage(v view) ([]pluginsdk.Widget, string) {
 			matches = pluginsdk.TextCell(strconv.Itoa(v.counts[r.Name]))
 		}
 		if firing {
-			lastCell = pluginsdk.TextCell(last[r.Name].UTC().Format("15:04:05 UTC"))
+			lastCell = pluginsdk.TextCell(last[r.Name].UTC().Format("2 Jan 15:04:05 UTC"))
 		}
 		cells = append(cells, []protocol.Cell{
 			pluginsdk.TextCell(r.Name), containerCell(r, v), state,
@@ -98,7 +98,7 @@ func RulesPage(v view) ([]pluginsdk.Widget, string) {
 	}
 	out = append(out, pluginsdk.TypedTable("Rules", cols, cells))
 	if len(last) > 0 {
-		out = append(out, pluginsdk.Compact(pluginsdk.Link("See firing alerts", "", protocol.Link{Label: "Alerts", URL: pluginsdk.RefCore("alerts")})))
+		out = append(out, pluginsdk.Compact(pluginsdk.Link("", "", protocol.Link{Label: "Open Alerts", URL: pluginsdk.RefCore("alerts")})))
 	}
 	return out, ""
 }
