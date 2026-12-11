@@ -189,20 +189,20 @@ func TestSetUpLinks(t *testing.T) {
 		c := row[len(row)-1]
 		want := pluginsdk.RefPageParam("checks", "check", fmt.Sprintf("job-%d", i))
 		if i == 0 {
-			if c.Href != "" || c.Text != "Shown" || c.Tone != "muted" {
+			if c.Href != "" || c.Text != "Showing" || c.Tone != "muted" {
 				t.Fatalf("selected row %+v", c)
 			}
 			continue
 		}
-		if c.Href != want || c.Text != "Set up" {
+		if c.Href != want || c.Text != "Show setup" {
 			t.Fatalf("row %d link %+v", i, c)
 		}
 	}
 	ws, _ = pageWidgets(manyRows(3), "http://x", true, "job-2")
-	if c := ws[0].Table.Cells[2][5]; c.Text != "Shown" || c.Href != "" {
+	if c := ws[0].Table.Cells[2][5]; c.Text != "Showing" || c.Href != "" {
 		t.Fatalf("job-2 selected: %+v", c)
 	}
-	if c := ws[0].Table.Cells[0][5]; c.Text != "Set up" || c.Href == "" {
+	if c := ws[0].Table.Cells[0][5]; c.Text != "Show setup" || c.Href == "" {
 		t.Fatalf("job-0 unselected: %+v", c)
 	}
 }
@@ -251,5 +251,36 @@ func TestUnsafeNameStillLinks(t *testing.T) {
 	ws, _ = pageWidgets(rows, "http://x", true, "n2")
 	if ws[1].Title != rows[2].Name+" ping URL" {
 		t.Fatalf("selected %q", ws[1].Title)
+	}
+}
+
+func TestDueIsRelative(t *testing.T) {
+	pageNow = func() time.Time { return time.Date(2026, 12, 11, 4, 0, 0, 0, time.UTC) }
+	defer func() { pageNow = time.Now }()
+	for _, tc := range []struct {
+		due  time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 10, 23, 0, 0, 0, time.UTC), "overdue 5 h"},
+		{time.Date(2026, 12, 11, 11, 0, 0, 0, time.UTC), "in 7 h"},
+		{time.Date(2026, 12, 11, 4, 20, 0, 0, time.UTC), "in 20 min"},
+	} {
+		if c := dueCell(tc.due); c.Text != tc.want {
+			t.Errorf("dueCell = %q, want %q", c.Text, tc.want)
+		}
+	}
+	if !dueCell(time.Time{}).Empty {
+		t.Error("zero due must be empty")
+	}
+}
+
+func TestUnsetPublicURLWarnsAboutHost(t *testing.T) {
+	ws, _ := pageWidgets(sampleRows(), "http://HOST:9470", true, "")
+	if ws[0].Kind != protocol.WidgetText || ws[0].Variant != "compact" || !strings.Contains(ws[0].Text.Text, "Replace HOST") || !strings.Contains(ws[0].Text.Text, "Public URL") {
+		t.Fatalf("first widget = %+v", ws[0])
+	}
+	ws, _ = pageWidgets(sampleRows(), "https://hb.example.com", true, "")
+	if ws[0].Kind != protocol.WidgetTable {
+		t.Fatalf("note shown with a public URL: %+v", ws[0])
 	}
 }

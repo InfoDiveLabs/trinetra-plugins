@@ -25,6 +25,32 @@ func baseURL(publicURL, listen string) string {
 
 func pingURL(base, token string) string { return base + "/ping/" + token }
 
+var pageNow = time.Now
+
+func spanText(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "under a minute"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d d", int(d.Hours()/24))
+}
+
+func dueCell(t time.Time) pluginsdk.Cell {
+	if t.IsZero() {
+		return pluginsdk.EmptyCell()
+	}
+	if d := pageNow().Sub(t); d > 0 {
+		c := pluginsdk.TextCell("overdue " + spanText(d))
+		c.Tone = "crit"
+		return c
+	}
+	return pluginsdk.TextCell("in " + spanText(t.Sub(pageNow())))
+}
+
 func timeCell(t time.Time) pluginsdk.Cell {
 	if t.IsZero() {
 		return pluginsdk.EmptyCell()
@@ -87,12 +113,15 @@ func pageWidgets(checks []checkView, base string, configured bool, selected stri
 	pick := checks[pickIdx]
 	for i, r := range checks {
 		id := checkID(r.Name, i)
-		link := pluginsdk.LinkCell("Set up", pluginsdk.RefPageParam("checks", "check", id))
+		link := pluginsdk.LinkCell("Show setup", pluginsdk.RefPageParam("checks", "check", id))
 		if i == pickIdx {
-			link = pluginsdk.TextCell("Shown")
+			link = pluginsdk.TextCell("Showing")
 			link.Tone = "muted"
 		}
-		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), timeCell(r.NextDue), outputCell(r.Output), link})
+		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), dueCell(r.NextDue), outputCell(r.Output), link})
+	}
+	if strings.Contains(base, "://HOST:") {
+		ws = append(ws, pluginsdk.Compact(pluginsdk.Text("Ping address", "Replace HOST in these snippets with this server's address, or set Public URL in Heartbeat settings so they are ready to paste.")))
 	}
 	ws = append(ws, pluginsdk.TypedTable("Checks", cols, cells))
 	ws = append(ws, pluginsdk.Grouped("setup", Snippets(pingURL(base, pick.Token), pick.Name)...)...)
