@@ -340,14 +340,3 @@ func TestBadSettingsKeepTheOldScheduleAndReportDegraded(t *testing.T) {
 		t.Error("an invalid save replaced the schedule")
 	}
 }
-
-func TestPageBeforeAnyReport(t *testing.T) {
-	e := newEnv(t, t.TempDir(), tue, weeklyTue)
-	w, _ := e.a.page()
-	if w[len(w)-1].Action == nil || w[len(w)-1].Action.Action != "send-now" {
-		t.Errorf("no send-now button: %+v", w)
-	}
-	if !strings.Contains(w[len(w)-2].Text.Text, "No report has been sent yet") {
-		t.Errorf("page = %+v", w)
-	}
-}

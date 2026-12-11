@@ -55,14 +55,25 @@ func TestNoReportYet(t *testing.T) {
 	}
 }
 
-func TestUnconfiguredShowsNothing(t *testing.T) {
-	e := newEnv(t, t.TempDir(), tue, weeklyTue)
-	e.a.mu.Lock()
-	e.a.cfgErr = "map[at:bad]"
-	e.a.mu.Unlock()
+func TestInvalidSettingsKeepReportAndAction(t *testing.T) {
+	e := sentEnv(t)
+	e.h.SetConfig(map[string]any{"schedule": "daily", "at": "99:99", "timezone": "UTC"})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && e.h.Status().State != "degraded" {
+		time.Sleep(10 * time.Millisecond)
+	}
 	ws, state := e.a.page()
-	if len(ws) != 0 || state != "unconfigured" {
+	if state != "" || len(ws) != 3 {
 		t.Fatalf("state %q widgets %+v", state, ws)
+	}
+	if ws[0].Kind != protocol.WidgetStat || ws[0].Title != "Settings problem" || ws[0].Variant != "compact" || ws[0].Stat.Tone != "warn" || !strings.Contains(ws[0].Stat.Value, "at") {
+		t.Errorf("problem line = %+v", ws[0])
+	}
+	if ws[1].Text == nil || ws[1].Text.Format != "code" || ws[1].Text.Text == "" {
+		t.Errorf("report = %+v", ws[1])
+	}
+	if ws[2].Action == nil || ws[2].Action.Action != "send-now" {
+		t.Errorf("action = %+v", ws[2])
 	}
 }
 

@@ -20,7 +20,7 @@ Permissions:
 
 The next run is worked out per calendar date in that zone, so a daylight-saving change moves the instant but keeps the wall-clock time, and never skips or repeats a day. The time a scheduled report was last sent is kept in the plugin's data directory. After a restart a report that was due less than 6 hours ago and not yet sent goes out at once; one missed by 6 hours or more is skipped and the next one is waited for. A fresh install waits for its first scheduled time.
 
-If a scheduled send fails (for example the hourly limit), it is retried every 10 minutes until the 6-hour window closes. The Digest page shows the last error. While the settings are invalid the page says the plugin is not set up yet.
+If a scheduled send fails (for example the hourly limit), it is retried every 10 minutes until the 6-hour window closes. The Digest page shows the last error. If saved settings turn out to be invalid, the old schedule keeps running and the page shows a settings problem line above the report.
 
 ## What the report contains
 
