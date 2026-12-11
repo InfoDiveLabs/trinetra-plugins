@@ -41,6 +41,7 @@ A widget has a `kind`, an optional `title` and exactly one matching body. The SD
 | `status` | `Status(title, items...)` | `items` of `{name, state, detail}`; state is `up`, `down` or `unknown`. |
 | `action` | `Action(actionID, params)` | `action` id declared in the manifest, `params`. Renders a button. |
 | `form` | `Form(title, actionID, submit, fields...)` | `action`, `fields`, `submit` label. Field types: `string`, `integer`, `number`, `boolean`, `enum`, `secret`. A form for an action that needs a click ticket may not have a field named `target`. |
+| `link` | `Link(title, text, links...)` | `text`, `links` of `{label, url}`, 1 to 4 (host_api 1.4). Each renders as a button that opens in a new tab and shows the destination host. The URL must be `https`, at most 8,192 bytes, with a DNS host name (no IP address, at most 253 bytes) and no user name or password; a label is 1 to 80 bytes. Bidi and C1 control characters in a label or the text, and a URL the host's secret redactor would change, refuse the widget. |
 
 `Series` takes your plugin-local metric name. The SDK rewrites it to the stored name `plugin.<id>.<metric>` when the slot is rendered.
 
@@ -56,6 +57,9 @@ A widget has a `kind`, an optional `title` and exactly one matching body. The SD
 | Message size on the socket | 1 MiB |
 | Row actions per table row | 4 |
 | Table rows with actions | 200 |
+| Links per link widget | 4 |
+| Link URL | 8192 bytes |
+| Link label | 80 bytes |
 
 ## Actions
 

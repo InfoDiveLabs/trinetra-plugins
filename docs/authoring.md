@@ -131,6 +131,7 @@ The plugin embeds its own `plugin.json`, and the SDK takes the id, version and `
 | `HandleValidateConfig(f)` | Extra validation before the host saves settings. | none |
 | `ReportStatus(state, msg)` | `ok`, `degraded` or `error`, shown on the plugin's card. | none |
 | `Logf(level, ...)` | Rate-limited log line to the host. | none |
+| `ReportError(err, fields)` | Record an error the plugin handled itself in the host's error journal (host_api 1.4). | none |
 | `HandleSlot`, `HandleAction`, `HandleEvent` | Answer UI, action and event calls. | none |
 | `Snapshot()` | Live host metrics. | `metrics.read` |
 | `Series(metric, from, to, res)` | Stored history for a metric. | `metrics.read` |
@@ -157,12 +158,15 @@ The plugin embeds its own `plugin.json`, and the SDK takes the id, version and `
 | `JobStatus(id)` | State, exit code, output tail and result of a job this plugin started. | none |
 | `Probe(name, instance)` | Raw output of a compiled-in read-only probe, such as `docker.df`. | the probe's permission |
 | `HandleDeliver(kind, f)` | Deliver an alert to a channel kind declared in `contributes.channels`. Return an error to report a failed delivery. | `alerts.deliver` |
+| `JournalErrors(query)`, `JournalError(errID)` | Error groups from the host's error journal, and one group with its stack and recent occurrences (host_api 1.4). See [The error journal](permissions.md#the-error-journal). | `errors.read` |
 
 `Publish` takes plugin-local names matching `^[a-z0-9][a-z0-9_.-]{0,95}$`, at most 1000 per call, and the host keeps at most 200 distinct names per plugin. Names it refuses come back in the response's `Rejected` list; report them (status line, UI) rather than dropping data silently. A name stays counted once published, so prefer one series per thing you track.
 
 `HandleDeliver` is called by the core with the channel's settings and the alert (`Key`, `Title`, `Body`, `Severity`, `Kind` of `fire`, `recover` or `test`, `Source`, `Node`, `Time`). It has 10 seconds and the body is at most 16 KiB. A returned error is shown on the channel and the core retries with backoff, like any other channel. A hung plugin is cut off at the deadline, and the other channels for the same alert are sent in parallel. In tests, `FakeHost.Deliver(kind, settings, alert)` makes the same call.
 
 `Notify` sends the message as an alert of kind `report` with the key `plugin.<id>.report` and the source `plugin:<id>`. It goes through each channel's routing (minimum severity, include and exclude kinds, quiet hours) and is written to the alert history, but it is never an active alert. Past the limit it returns `notify rate limit: 6 per hour`. In tests, `FakeHost.Notified()` returns what the plugin sent.
+
+With SDK v0.3.0 a panic in any handler is recovered by the SDK, returned to the host as an error (that panel shows an error card) and reported to the host's error journal with its stack and the handler's name in the field `call`. The plugin keeps running. `ReportError(err, fields)` records an error the plugin handled itself; it needs no permission and returns at once, and a report the host refuses or does not take within 2 seconds is dropped. Log lines at `warn` and `error` are journal records too. Reports and those log lines share one budget of 60 records a minute per plugin. Read them with `sudo trinetra errors --component plugin:<id>`.
 
 ### Host log files
 

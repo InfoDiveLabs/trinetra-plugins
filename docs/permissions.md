@@ -24,6 +24,7 @@ A plugin can only do what its manifest requests and the operator approved. The c
 | `docker.control` | can start, stop, restart, pause, unpause and kill these Docker containers when an admin asks | `Plugin.ContainerAction` (`p.ContainerAction()`) on the containers the admin picked (host_api 1.3) |
 | `docker.prune` | can delete unused Docker images and build cache to free disk space | `Plugin.DockerPrune` (`p.DockerPrune()`) (host_api 1.3) |
 | `docker.update` | can download new images and recreate these Docker Compose projects | `Plugin.ComposeUpdate` (`p.ComposeUpdate()`) on the Compose projects the admin picked (host_api 1.3) |
+| `errors.read` | can read Trinetra's error reports from all components and fleet nodes, which may include host names and file paths; secrets are redacted on a best-effort basis | `Plugin.Errors`, `Plugin.Error` (`p.JournalErrors()`, `p.JournalError()`) (host_api 1.4) |
 
 `alerts.deliver` has no `Plugin.*` method: it lets the core call the plugin. The plugin receives the title and body of every alert routed to one of its channels, so grant it only to a plugin you trust with that text. It needs `net.outbound` as well to reach a chat service.
 
@@ -96,6 +97,16 @@ The admin sets the ceilings: `plugins.max_memory` (default `1G`), `plugins.max_c
 
 The limits become `MemoryMax`, `CPUQuota` and `TasksMax` under systemd and `memory.max`, `cpu.max` and `pids.max` in the plugin's cgroup in the namespace tiers. Where the host only has rlimits (the tier line says "(no cgroup limits)"), memory is an `RLIMIT_DATA` cap, the task limit applies per plugin in the root namespace tier, and CPU is not limited, with or without this permission.
 
+## The error journal
+
+`errors.read` needs host_api `^1.4` (Trinetra 0.8.0-beta.2, SDK v0.3.0). It lets a plugin read Trinetra's error journal, for example to draft a bug report:
+
+- `p.JournalErrors(query)` returns the newest error groups of the daemon, `trinetra-web`, the brokers and every plugin, without stacks: id, component, level, message, hosts, count, first and last seen. It also returns the host's Trinetra version, OS, architecture and isolation tier. `Truncated` is set when more groups matched than were returned.
+- `p.JournalError(errID)` returns one group with the stack of its latest occurrence (at most 16 KiB) and up to 5 recent occurrences with their fields.
+- **Fleet nodes.** On a fleet master the journal also holds the records each child sends, so the plugin reads every node's errors, host names included. A child's record carries the child's own id in an `origin_err_id` field; the child sets it, so treat it as a hint.
+- **Never returned:** command lines, command output (`stderr_tail`, `stdout_tail` and other tails), and fields named like a secret (`token`, `pass`, `secret`, `key`, `auth` and similar). Messages, stacks and the remaining values pass the host's secret redactor first. The redactor is best effort: a secret with no recognisable shape or name can still reach the plugin, which is why the consent line says so.
+- **Limits:** at most 100 groups a call and 120 calls a minute per plugin. Filters are applied before the cut.
+
 ## Risk tiers and the six rules
 
 Every permission has a risk tier. The tier decides what consent asks for, not what the plugin can do.
@@ -135,6 +146,7 @@ The permissions you can grant today and their tiers:
 | `notify.send` | medium | read |
 | `logs.files` | medium | read |
 | `resources.raise` | medium | read |
+| `errors.read` | medium | read |
 | `docker.control` | high | interactive or unattended |
 | `docker.prune` | high | interactive or unattended |
 | `docker.update` | high | interactive or unattended |
