@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestAlertSectionForKnownAlert(t *testing.T) {
 		t.Fatalf("rows = %d, want 8", n)
 	}
 	up, down := tb.Table.Cells[0][3], tb.Table.Cells[1][3]
-	if !up.Badge || up.Tone != "warn" || !down.Badge || down.Tone != "ok" || up.Text == down.Text {
+	if !up.Badge || up.Tone != "warn" || !down.Badge || down.Tone != "warn" || up.Text != "↑ 9.5σ" || down.Text != "↓ 4.0σ" {
 		t.Errorf("change cells = %+v %+v", up, down)
 	}
 	if tb.Table.Cells[0][0].Text != "disk:/" || tb.Table.Cells[0][1].Text != "40" || tb.Table.Cells[0][2].Text != "91" {
@@ -160,5 +161,25 @@ func TestNoPageSlot(t *testing.T) {
 	}
 	if got := manifest.Placements(m); !slices.Equal(got, []string{"section alert changed"}) {
 		t.Errorf("placements %v", got)
+	}
+}
+
+func TestAlertSectionSaysWhenTheReportKeepsFailing(t *testing.T) {
+	e := newEnv(t)
+	due := fire + afterSec
+	e.a.mu.Lock()
+	e.a.pending = append(e.a.pending, pendingAlert{alert: pluginsdk.AlertRecord{Key: "stuck", Time: fire}, due: due})
+	e.a.mu.Unlock()
+	e.a.setProblem("analysis", errors.New("host snapshot unavailable"))
+
+	e.now.Store(due + 60)
+	if ws := renderSection(t, e, "stuck"); len(ws) != 1 || ws[0].Text.Text != pendingHint {
+		t.Fatalf("a fresh failure is still on its way: %+v", ws)
+	}
+	e.now.Store(due + 3*60)
+	ws := renderSection(t, e, "stuck")
+	if len(ws) != 1 || ws[0].Title != "Report" || ws[0].Text == nil || strings.Contains(ws[0].Text.Text, "prepared about") ||
+		!strings.Contains(ws[0].Text.Text, "The report could not be built: ") || !strings.Contains(ws[0].Text.Text, "host snapshot unavailable") || !strings.Contains(ws[0].Text.Text, "retried every minute") {
+		t.Fatalf("widgets = %+v", ws)
 	}
 }

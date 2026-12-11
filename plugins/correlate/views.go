@@ -9,6 +9,8 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 )
 
+const stuckAfter = 2 * 60
+
 const pendingHint = "A report is prepared about 5 minutes after an alert fires."
 
 func clock(ts int64) string { return time.Unix(ts, 0).UTC().Format("2006-01-02 15:04:05 UTC") }
@@ -23,7 +25,11 @@ func (a *app) alertSection(key string) []pluginsdk.Widget {
 	a.mu.Lock()
 	for _, p := range a.pending {
 		if p.alert.Key == key {
+			problem := a.problems["analysis"]
 			a.mu.Unlock()
+			if problem != "" && a.now().Unix() > p.due+stuckAfter {
+				return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Report", "The report could not be built: "+strings.TrimPrefix(problem, "analysis: ")+". It is retried every minute."))}
+			}
 			return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Report", pendingHint))}
 		}
 	}
@@ -52,9 +58,9 @@ func sectionWidgets(r *Report) []pluginsdk.Widget {
 			if i == shownMovers {
 				break
 			}
-			change := pluginsdk.BadgeCell(fmt.Sprintf("up z %.1f", m.Z), "warn")
+			change := pluginsdk.BadgeCell(fmt.Sprintf("↑ %.1fσ", math.Abs(m.Z)), "warn")
 			if m.Peak < m.Baseline {
-				change = pluginsdk.BadgeCell(fmt.Sprintf("down z %.1f", math.Abs(m.Z)), "ok")
+				change = pluginsdk.BadgeCell(fmt.Sprintf("↓ %.1fσ", math.Abs(m.Z)), "warn")
 			}
 			cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(m.Metric), pluginsdk.TextCell(num(m.Baseline)), pluginsdk.TextCell(num(m.Peak)), change})
 			if i < shownCharts {
