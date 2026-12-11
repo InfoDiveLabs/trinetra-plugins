@@ -178,7 +178,7 @@ func TestEndToEndSendsOnceAndSurvivesRestart(t *testing.T) {
 	if n := len(e2.h.Notified()); n != 0 {
 		t.Fatalf("restart re-sent a report that was already sent: %d", n)
 	}
-	if w, _ := e2.a.page(); !strings.Contains(w[1].Text.Text, "weekly report") {
+	if w, _ := e2.a.page(); !strings.Contains(w[2].Text.Text, "weekly report") {
 		t.Errorf("last report lost across a restart: %+v", w)
 	}
 }
@@ -198,7 +198,7 @@ func TestYoungHostAvailabilityStartsAtFirstData(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("notified %d times", len(got))
 	}
-	for _, want := range []string{"Availability since 8 Dec 05:05 UTC", "This host: 75.00%"} {
+	for _, want := range []string{"Time without a critical alert, since 8 Dec 05:05 UTC", "This host: 75.00%"} {
 		if !strings.Contains(got[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, got[0].Body)
 		}

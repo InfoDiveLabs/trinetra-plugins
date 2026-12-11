@@ -28,14 +28,14 @@ func TestReportIsCode(t *testing.T) {
 	if state != "" || len(ws) != 3 {
 		t.Fatalf("state %q widgets %+v", state, ws)
 	}
-	if ws[0].Variant != "compact" || ws[0].Text == nil || ws[0].Text.Text != "Weekly, next report Tue 15 Dec 09:00 UTC. This report was sent Tue 8 Dec 10:00 UTC." {
+	if ws[0].Variant != "bare" || ws[0].Text == nil || ws[0].Text.Text != "Weekly, next report Tue 15 Dec 09:00 UTC. This report was sent Tue 8 Dec 10:00 UTC." {
 		t.Errorf("schedule line = %+v", ws[0])
 	}
-	if ws[1].Kind != protocol.WidgetText || ws[1].Text.Format != "code" || ws[1].Text.Text != report || report == "" {
-		t.Errorf("report widget = %+v", ws[1])
+	if ws[1].Action == nil || ws[1].Action.Action != "send-now" || ws[1].Group == "" || ws[1].Group != ws[0].Group {
+		t.Errorf("send now must share a card with the schedule line: %+v", ws[1])
 	}
-	if ws[2].Action == nil || ws[2].Action.Action != "send-now" || ws[2].Variant != "compact" {
-		t.Errorf("action widget = %+v", ws[2])
+	if ws[2].Kind != protocol.WidgetText || ws[2].Text.Format != "code" || ws[2].Text.Text != report || report == "" {
+		t.Errorf("report widget = %+v", ws[2])
 	}
 	for _, w := range ws {
 		if w.Title == "Digest" || w.Title == "Last report" {
@@ -53,11 +53,11 @@ func TestNoReportYet(t *testing.T) {
 	if ws[0].Text == nil || ws[0].Text.Text != "Weekly, next report Tue 15 Dec 09:00 UTC." {
 		t.Errorf("schedule line = %+v", ws[0])
 	}
-	if ws[1].Kind != protocol.WidgetText || ws[1].Variant != "compact" || ws[1].Text.Text != "No report has been sent yet." {
-		t.Errorf("empty text = %+v", ws[1])
+	if ws[1].Action == nil || ws[1].Action.Action != "send-now" {
+		t.Errorf("action = %+v", ws[1])
 	}
-	if ws[2].Action == nil || ws[2].Action.Action != "send-now" {
-		t.Errorf("action = %+v", ws[2])
+	if ws[2].Kind != protocol.WidgetText || ws[2].Variant != "compact" || ws[2].Text.Text != "No report has been sent yet." {
+		t.Errorf("empty text = %+v", ws[2])
 	}
 }
 
@@ -84,11 +84,11 @@ func TestInvalidSettingsKeepReportAndAction(t *testing.T) {
 	if ws[1].Text == nil || ws[1].Text.Text != "This report was sent Tue 8 Dec 10:00 UTC." {
 		t.Errorf("with a settings problem the next report is not promised: %+v", ws[1])
 	}
-	if ws[2].Text == nil || ws[2].Text.Format != "code" || ws[2].Text.Text == "" {
-		t.Errorf("report = %+v", ws[2])
+	if ws[2].Action == nil || ws[2].Action.Action != "send-now" {
+		t.Errorf("action = %+v", ws[2])
 	}
-	if ws[3].Action == nil || ws[3].Action.Action != "send-now" {
-		t.Errorf("action = %+v", ws[3])
+	if ws[3].Text == nil || ws[3].Text.Format != "code" || ws[3].Text.Text == "" {
+		t.Errorf("report = %+v", ws[3])
 	}
 }
 

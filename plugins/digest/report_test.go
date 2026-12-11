@@ -126,7 +126,7 @@ func TestAvailabilityClampedToDataStart(t *testing.T) {
 	in.DataFrom = t0.Add(84 * time.Hour)
 	out := Build(in)
 	// the incident is clipped to the 84h of recorded time: 6h of 84h open
-	for _, want := range []string{"Availability since 4 Dec 21:00 UTC", "This host: 92.86%"} {
+	for _, want := range []string{"Time without a critical alert, since 4 Dec 21:00 UTC", "This host: 92.86%"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
 		}

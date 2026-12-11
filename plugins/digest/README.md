@@ -27,7 +27,7 @@ If a scheduled send fails (for example the hourly limit), it is retried every 10
 At most 4 KiB. If it would be longer, the lowest sections are dropped first, in this order from the end: containers, disk growth, longest incident, noisiest alerts. The last line says what was trimmed.
 
 - Period, in the configured zone.
-- Availability: the share of the period with no critical alert open. Overlapping critical alerts are counted once. If the host has recorded data for less than the period (the first point of the core `cpu` series is later than the period start), availability starts there and the report says "Availability since <time>". On a master, each node is listed; a node counts only its own `fleet:node:<id>:down` alert, and the master line counts every other critical alert it raised.
+- Time without a critical alert: the share of the period with no critical alert open. Overlapping critical alerts are counted once. If the host has recorded data for less than the period (the first point of the core `cpu` series is later than the period start), it starts there and the report says "Time without a critical alert, since <time>". On a master, each node is listed; a node counts only its own `fleet:node:<id>:down` alert, and the master line counts every other critical alert it raised.
 - Alert counts by severity: how many alerts fired in the period.
 - The 5 noisiest alert keys, by number of fires.
 - The longest incident: a fire paired with the next recover of the same key. An alert whose recover has no fire in the period started before it and is counted from the period start; one still firing at the end is counted to the end and marked as open.

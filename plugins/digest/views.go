@@ -9,7 +9,7 @@ import (
 
 const noReport = "No report has been sent yet."
 
-// page returns the last report as code with a Send now button, led by any settings or send problem.
+// page returns the last report as code under a card with the schedule and the Send now button, led by any settings or send problem.
 func (a *app) page() ([]pluginsdk.Widget, string) {
 	a.mu.Lock()
 	st, lastErr, cfgErr := a.st, a.err, a.cfgErr
@@ -21,15 +21,18 @@ func (a *app) page() ([]pluginsdk.Widget, string) {
 	if lastErr != "" {
 		out = append(out, pluginsdk.Compact(pluginsdk.Text("Last send failed", lastErr)))
 	}
+	var head []pluginsdk.Widget
 	if line := a.scheduleLine(st, cfgErr == ""); line != "" {
-		out = append(out, pluginsdk.Compact(pluginsdk.Text("", line)))
+		head = append(head, pluginsdk.Bare(pluginsdk.Text("", line)))
 	}
+	head = append(head, pluginsdk.Bare(pluginsdk.Action("send-now", nil)))
+	out = append(out, pluginsdk.Grouped("head", head...)...)
 	if st.LastReport == "" {
 		out = append(out, pluginsdk.Compact(pluginsdk.Text("", noReport)))
 	} else {
 		out = append(out, pluginsdk.Code("", st.LastReport))
 	}
-	return append(out, pluginsdk.Compact(pluginsdk.Action("send-now", nil))), ""
+	return out, ""
 }
 
 // scheduleLine says how often the report goes out, when the next one is due and when the shown one was sent.
