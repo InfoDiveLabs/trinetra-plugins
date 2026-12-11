@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "issues",
+  "name": "Issue drafts",
+  "version": "0.1.0",
+  "publisher": "InfoDiveLabs",
+  "description": "Open a pre-filled GitHub issue for a recorded Trinetra error or an alert. Trinetra bug reports are redacted.",
+  "host_api": "^1.4",
+  "min_trinetra": "0.8.0-beta.2",
+  "permissions": ["errors.read", "alerts.read"],
+  "permission_reasons": {
+    "errors.read": "Lists recorded errors and reads one error's stack to fill an issue draft.",
+    "alerts.read": "Lists active and recent alerts to fill an issue draft for your own repository."
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/InfoDiveLabs/trinetra-plugins/tree/main/plugins/issues",
+  "binaries": [],
+  "config_schema": {
+    "type": "object",
+    "properties": {
+      "own_repo": {
+        "type": "string",
+        "title": "Your repository",
+        "description": "owner/repo on GitHub for your own issues. Leave empty to draft Trinetra bug reports only.",
+        "pattern": "^$|^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$",
+        "default": ""
+      },
+      "labels_trinetra": {
+        "type": "string",
+        "title": "Labels for Trinetra bugs",
+        "description": "Comma-separated labels suggested on a Trinetra bug draft. GitHub applies them only if you may label issues there.",
+        "default": "bug,from-trinetra"
+      },
+      "labels_own": {
+        "type": "string",
+        "title": "Labels for your issues",
+        "description": "Comma-separated labels added to drafts for your own repository.",
+        "default": ""
+      }
+    }
+  },
+  "contributes": {
+    "slots": [
+      {"slot": "nav.page", "id": "issues", "title": "Issue drafts", "min_role": "admin"},
+      {"slot": "settings.form", "id": "settings", "title": "Issue drafts", "min_role": "admin"}
+    ]
+  }
+}
