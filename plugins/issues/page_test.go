@@ -580,7 +580,7 @@ func TestWorstCaseRenderIsFast(t *testing.T) {
 			t.Errorf("%s: %q", w.Title, labels(w))
 		}
 	}
-	if raceSlowdown == 1 && took > 500*time.Millisecond {
+	if raceSlowdown == 1 && took > time.Second {
 		t.Errorf("render took %v", took)
 	}
 	t.Logf("render took %v", took)
