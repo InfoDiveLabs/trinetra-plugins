@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/manifest"
+	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdktest"
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
@@ -398,23 +401,163 @@ func TestViewerCannotRender(t *testing.T) {
 }
 
 func TestPageUsesCurrentSettings(t *testing.T) {
+	fixClock(t)
 	resp, details := journal(1)
-	h, _ := startPage(t, nil, func(h *pluginsdktest.FakeHost) { h.SetJournalErrors(resp, details) })
+	h := pluginsdktest.New(t, pluginID, granted, nil)
+	h.SetJournalErrors(resp, details)
+	p := newPlugin()
+	updated := make(chan struct{}, 1)
+	p.OnConfig(func(c pluginsdk.Config) {
+		if c.String("own_repo") == "acme/ops" {
+			updated <- struct{}{}
+		}
+	})
+	h.Start(p)
 	h.SetConfig(map[string]any{"own_repo": "acme/ops"})
-	var res protocol.RenderResult
-	for range 50 {
-		var err error
-		if res, err = h.Render(pluginID, protocol.SlotContext{}); err != nil {
-			t.Fatal(err)
-		}
-		if len(res.Widgets) == 2 && len(res.Widgets[1].Link.Links) == 3 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-updated:
+	case <-time.After(5 * time.Second):
+		t.Fatal("config not delivered")
+	}
+	res, err := h.Render(pluginID, protocol.SlotContext{})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(res.Widgets) != 2 || len(res.Widgets[1].Link.Links) != 3 || !strings.HasPrefix(res.Widgets[1].Link.Links[1].URL, "https://github.com/acme/ops/issues/new?") {
 		t.Fatalf("widgets %+v", res.Widgets)
 	}
+}
+
+func TestRowFirstLineSplitsOnCR(t *testing.T) {
+	d := realDetail()
+	d.Message = "first\rsecond"
+	w := errorRow(d, testEnv, "web-1", settings{})
+	if !strings.HasPrefix(w.Link.Text, "first · ") {
+		t.Errorf("text %q", w.Link.Text)
+	}
+}
+
+func TestLongRepoLabelEndsWithEllipsis(t *testing.T) {
+	w := errorRow(realDetail(), testEnv, "web-1", settings{ownRepo: "acme/" + strings.Repeat("r", 100)})
+	l := w.Link.Links[1].Label
+	if len(l) > protocol.MaxLinkLabel || !strings.HasSuffix(l, "…") {
+		t.Errorf("label %q", l)
+	}
+	if w = errorRow(realDetail(), testEnv, "web-1", settings{ownRepo: "acme/infra"}); w.Link.Links[1].Label != "Draft issue in acme/infra" {
+		t.Errorf("label %q", w.Link.Links[1].Label)
+	}
+}
+
+func TestRowWithoutSafeDraftIsNotRendered(t *testing.T) {
+	d := realDetail()
+	d.ErrID = "not-hex"
+	d.Message = "payload " + strings.Repeat("x", 60)
+	if w := errorRow(d, testEnv, "web-1", settings{ownRepo: "acme/infra"}); w.Kind != "" {
+		t.Errorf("widget %+v", w)
+	}
+}
+
+func TestPageStopsAtDeadline(t *testing.T) {
+	var calls atomic.Int64
+	old := now
+	now = func() time.Time {
+		return time.Unix(testNow, 0).Add(time.Duration(calls.Add(1)) * 400 * time.Millisecond)
+	}
+	t.Cleanup(func() { now = old })
+	resp, details := journal(10)
+	h := pluginsdktest.New(t, pluginID, granted, nil)
+	h.SetJournalErrors(resp, details)
+	h.Start(newPlugin())
+	res, err := h.Render(pluginID, protocol.SlotContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := len(res.Widgets) - 1
+	if rows == 0 || rows >= 10 {
+		t.Fatalf("%d rows", rows)
+	}
+	want := fmt.Sprintf("10 error groups, %d shown. %d groups not drafted in time.", rows, 10-rows)
+	if s := summary(t, res); !strings.Contains(s, want) {
+		t.Errorf("summary %q, want %q", s, want)
+	}
+}
+
+func TestPageStopsWhenContextEnds(t *testing.T) {
+	fixClock(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if rows, c := buildRows(ctx, nil, []protocol.ErrorGroup{{ErrID: errID(0)}, {ErrID: errID(1)}}, protocol.ErrorEnv{}, "", settings{}, now().Add(time.Second)); len(rows) != 0 || c.late != 2 {
+		t.Errorf("%d rows, %+v", len(rows), c)
+	}
+}
+
+func TestDeadlineLeavesReplyMargin(t *testing.T) {
+	start := time.Unix(testNow, 0)
+	if got := deadline(context.Background(), start); !got.Equal(start.Add(1500 * time.Millisecond)) {
+		t.Errorf("no ctx deadline: %v", got)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), start.Add(time.Second))
+	defer cancel()
+	if got := deadline(ctx, start); !got.Equal(start.Add(700 * time.Millisecond)) {
+		t.Errorf("ctx deadline: %v", got)
+	}
+}
+
+func heavyDetail(i int) protocol.ErrorDetail {
+	d := realDetail()
+	d.ErrID = errID(i)
+	d.Last = int64(testNow - i)
+	d.Message = strings.Repeat("connection reset by peer while reading frame; ", 44)
+	var stack strings.Builder
+	for f := 0; stack.Len() < 16<<10; f++ {
+		fmt.Fprintf(&stack, "github.com/InfoDiveLabs/trinetra/internal/pkg%d.(*worker).run(0xc000%04x)\n\t/src/internal/pkg%d/worker.go:%d +0x%x\n", f, f, f, f+10, f*16)
+	}
+	d.Stack = stack.String()[:16<<10]
+	fields := map[string]string{}
+	for f := range 100 {
+		fields[fmt.Sprintf("field_%03d", f)] = strings.Repeat(fmt.Sprintf("v%d ", f), 1600/4)
+	}
+	d.Occurrences = nil
+	for o := range 5 {
+		d.Occurrences = append(d.Occurrences, protocol.ErrorOccurrence{Time: d.Last - int64(o), Host: "web-1", Count: 1, Fields: fields})
+	}
+	return d
+}
+
+func TestWorstCaseRenderIsFast(t *testing.T) {
+	resp := protocol.ErrorsResponse{Env: testEnv}
+	details := map[string]protocol.ErrorDetail{}
+	for i := range 19 {
+		d := heavyDetail(i)
+		resp.Groups = append(resp.Groups, d.ErrorGroup)
+		details[d.ErrID] = d
+	}
+	fixClock(t)
+	h := pluginsdktest.New(t, pluginID, granted, map[string]any{"own_repo": "acme/infra"})
+	h.SetJournalErrors(resp, details)
+	h.Start(newPlugin())
+	start := time.Now()
+	res, err := h.Render(pluginID, protocol.SlotContext{})
+	took := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := len(res.Widgets) - 1
+	if raceSlowdown == 1 && rows != 19 {
+		t.Fatalf("%d rows: %q", rows, summary(t, res))
+	}
+	if rows < 19 && !strings.Contains(summary(t, res), fmt.Sprintf("%d groups not drafted in time.", 19-rows)) {
+		t.Errorf("%d rows: %q", rows, summary(t, res))
+	}
+	for _, w := range res.Widgets[1:] {
+		if len(w.Link.Links) != 3 {
+			t.Errorf("%s: %q", w.Title, labels(w))
+		}
+	}
+	if raceSlowdown == 1 && took > 500*time.Millisecond {
+		t.Errorf("render took %v", took)
+	}
+	t.Logf("render took %v", took)
 }
 
 func unsafeText(r rune) bool {

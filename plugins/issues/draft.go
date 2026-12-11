@@ -371,12 +371,13 @@ func (d *draft) fit() string {
 	}
 	if d.hasStack && len(d.stack) > 0 {
 		full := d.stack
-		pairs := (len(full) + 1) / 2
-		d.stackCut = true
-		drop := smallest(pairs, func(n int) bool {
-			d.stack = full[:max(0, len(full)-2*n)]
-			return len(d.url(msg)) < maxURL
-		})
+		d.stack, d.stackCut = nil, true
+		base := len(d.url(msg))
+		sum := make([]int, len(full)+1)
+		for i, l := range full {
+			sum[i+1] = sum[i] + escLen(fence(l)+"\n")
+		}
+		drop := smallest((len(full)+1)/2, func(n int) bool { return base+sum[max(0, len(full)-2*n)] < maxURL })
 		k := max(0, len(full)-2*drop)
 		if k > 0 && k < len(full) && !strings.HasPrefix(full[k-1], "\t") && strings.HasPrefix(full[k], "\t") {
 			k--
@@ -386,15 +387,31 @@ func (d *draft) fit() string {
 			return u
 		}
 	}
-	for len(d.fields) > 0 {
-		i := 0
-		for j, f := range d.fields {
-			if len(url.QueryEscape(f.v)) > len(url.QueryEscape(d.fields[i].v)) {
-				i = j
+	if len(d.fields) > 0 {
+		all := d.fields
+		d.fields, d.fieldsCut = nil, true
+		base := len(d.url(msg))
+		size := make([]int, len(all))
+		order := make([]int, len(all))
+		total := 0
+		for i, f := range all {
+			size[i], order[i] = len(url.QueryEscape(f.v)), i
+			total += escLen(fence(oneLine(f.k+": "+f.v)) + "\n")
+		}
+		slices.SortStableFunc(order, func(a, b int) int { return size[b] - size[a] })
+		gone := make([]bool, len(all))
+		for _, i := range order {
+			gone[i] = true
+			total -= escLen(fence(oneLine(all[i].k+": "+all[i].v)) + "\n")
+			if base+total < maxURL {
+				break
 			}
 		}
-		d.fields = slices.Delete(d.fields, i, i+1)
-		d.fieldsCut = true
+		for i, f := range all {
+			if !gone[i] {
+				d.fields = append(d.fields, f)
+			}
+		}
 		if u := d.url(msg); len(u) < maxURL {
 			return u
 		}
@@ -427,6 +444,10 @@ func (d *draft) cutMessage(msg string) string {
 		return u
 	}
 	return ""
+}
+
+func escLen(s string) int {
+	return len(url.QueryEscape(s)) + 2*strings.Count(s, " ")
 }
 
 func smallest(hi int, ok func(int) bool) int {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,6 +17,9 @@ const (
 	maxAlertRows = 7
 	pageWidgets  = protocol.MaxWidgetsPerSlot
 
+	renderBudget = 1500 * time.Millisecond
+	replyMargin  = 300 * time.Millisecond
+
 	maxRowMessage = 300
 	maxErrorText  = 300
 	sep           = " · "
@@ -25,7 +29,8 @@ const (
 
 var now = time.Now
 
-func page(p *pluginsdk.Plugin) ([]protocol.Widget, error) {
+func page(ctx context.Context, p *pluginsdk.Plugin) ([]protocol.Widget, error) {
+	start := now()
 	s := readSettings(p.Config())
 	node := p.Hello().NodeID
 	var lines []string
@@ -48,23 +53,17 @@ func page(p *pluginsdk.Plugin) ([]protocol.Widget, error) {
 		groups := slices.Clone(resp.Groups)
 		slices.SortStableFunc(groups, func(a, b protocol.ErrorGroup) int { return cmp.Compare(b.Last, a.Last) })
 		tried := min(len(groups), pageWidgets-1-len(alertRows))
-		skipped := 0
-		for _, g := range groups[:tried] {
-			d, err := p.JournalError(g.ErrID)
-			if err != nil {
-				skipped++
-				continue
-			}
-			w := errorRow(d, resp.Env, node, s)
-			if w.Kind == "" {
-				skipped++
-				continue
-			}
-			rows = append(rows, w)
-		}
+		var c rowCounts
+		rows, c = buildRows(ctx, p, groups[:tried], resp.Env, node, s, deadline(ctx, start))
 		head := fmt.Sprintf("%d error groups, %d shown.", len(groups), len(rows))
-		if skipped > 0 {
-			head += fmt.Sprintf(" %d could not be read.", skipped)
+		if c.unread > 0 {
+			head += fmt.Sprintf(" %d could not be read.", c.unread)
+		}
+		if c.noDraft > 0 {
+			head += fmt.Sprintf(" %d had no safe draft.", c.noDraft)
+		}
+		if c.late > 0 {
+			head += fmt.Sprintf(" %d groups not drafted in time.", c.late)
 		}
 		if tried < len(groups) || resp.Truncated {
 			head += " Older groups: run trinetra errors on the host."
@@ -85,6 +84,38 @@ func page(p *pluginsdk.Plugin) ([]protocol.Widget, error) {
 	out := []protocol.Widget{pluginsdk.Text("Issue drafts", cutBytes(strings.Join(lines, "\n"), protocol.MaxWidgetString))}
 	out = append(out, alertRows...)
 	return append(out, rows...), nil
+}
+
+func deadline(ctx context.Context, start time.Time) time.Time {
+	d := start.Add(renderBudget)
+	if dl, ok := ctx.Deadline(); ok && dl.Add(-replyMargin).Before(d) {
+		d = dl.Add(-replyMargin)
+	}
+	return d
+}
+
+type rowCounts struct{ unread, noDraft, late int }
+
+func buildRows(ctx context.Context, p *pluginsdk.Plugin, groups []protocol.ErrorGroup, env protocol.ErrorEnv, node string, s settings, deadline time.Time) ([]protocol.Widget, rowCounts) {
+	var rows []protocol.Widget
+	var c rowCounts
+	for i, g := range groups {
+		if ctx.Err() != nil || now().After(deadline) {
+			c.late = len(groups) - i
+			break
+		}
+		d, err := p.JournalError(g.ErrID)
+		if err != nil {
+			c.unread++
+			continue
+		}
+		if w := errorRow(d, env, node, s); w.Kind != "" {
+			rows = append(rows, w)
+		} else {
+			c.noDraft++
+		}
+	}
+	return rows, c
 }
 
 func alertWidgets(p *pluginsdk.Plugin, node string, s settings) ([]protocol.Widget, string) {
@@ -116,7 +147,7 @@ func alertWidgets(p *pluginsdk.Plugin, node string, s settings) ([]protocol.Widg
 }
 
 func errorRow(d protocol.ErrorDetail, env protocol.ErrorEnv, node string, s settings) protocol.Widget {
-	first, _, _ := strings.Cut(d.Message, "\n")
+	first, _, _ := strings.Cut(strings.ReplaceAll(d.Message, "\r", "\n"), "\n")
 	parts := []string{
 		cutRunes(strings.TrimSpace(oneLine(first)), maxRowMessage),
 		fmt.Sprintf("%d×", d.Count),
@@ -159,7 +190,13 @@ func when(t int64) string {
 
 func title(s string) string { return cutBytes(s, protocol.MaxWidgetString) }
 
-func label(s string) string { return cutBytes(oneLine(s), protocol.MaxLinkLabel) }
+func label(s string) string {
+	s = oneLine(s)
+	if len(s) <= protocol.MaxLinkLabel {
+		return s
+	}
+	return cutBytes(s, protocol.MaxLinkLabel-len("…")) + "…"
+}
 
 func errText(err error) string {
 	return cutRunes(strings.TrimSpace(oneLine(err.Error())), maxErrorText)

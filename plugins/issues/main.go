@@ -153,7 +153,7 @@ func readSettings(c pluginsdk.Config) settings {
 func newPlugin() *pluginsdk.Plugin {
 	p := pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON})
 	p.HandleValidateConfig(validateSettings)
-	p.HandleSlot(pluginID, func(context.Context, protocol.SlotRequest) ([]protocol.Widget, error) { return page(p) })
+	p.HandleSlot(pluginID, func(ctx context.Context, _ protocol.SlotRequest) ([]protocol.Widget, error) { return page(ctx, p) })
 	return p
 }
 

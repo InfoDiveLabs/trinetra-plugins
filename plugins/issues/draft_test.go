@@ -627,3 +627,34 @@ func TestEveryDraftUnderMaxURL(t *testing.T) {
 		}
 	}
 }
+
+func TestEscLenIsAdditive(t *testing.T) {
+	for _, tail := range []string{"a b+c\n", "\t/src/x.go:12 +0x1f\n", "ünïcode & = ? # %\n", "```fence```\n"} {
+		head := "### Stack\n\n"
+		got := len(issueURL("acme/infra", "t", head+tail, []string{"bug"})) - len(issueURL("acme/infra", "t", head, []string{"bug"}))
+		if got != escLen(tail) {
+			t.Errorf("%q: url grew %d, escLen %d", tail, got, escLen(tail))
+		}
+	}
+}
+
+func TestFieldCutDropsOnlyWhatIsNeeded(t *testing.T) {
+	fields := map[string]string{}
+	for i := range 40 {
+		fields[fmt.Sprintf("f%02d", i)] = strings.Repeat(fmt.Sprintf("%c", 'a'+i%26), 300+i)
+	}
+	d := protocol.ErrorDetail{ErrorGroup: protocol.ErrorGroup{ErrID: "0123456789ab", Component: "web", Message: "boom"},
+		Occurrences: []protocol.ErrorOccurrence{{Time: 1, Host: "h", Fields: fields}}}
+	raw := ownErrorDraft("acme/infra", d, testEnv, "web-1", nil)
+	body := parseDraft(t, raw).body
+	kept := strings.Count(body, ": ") - strings.Count(strings.Split(body, "### Fields")[0], ": ")
+	if kept == 0 || kept == 40 || !strings.Contains(body, cutMark) {
+		t.Fatalf("kept %d fields", kept)
+	}
+	if strings.Contains(body, "f39: ") {
+		t.Error("largest field kept")
+	}
+	if len(raw) >= maxURL || len(raw) < maxURL-700 {
+		t.Errorf("url %d bytes: too many fields dropped", len(raw))
+	}
+}
