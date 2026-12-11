@@ -40,7 +40,7 @@ A widget has a `kind`, an optional `title` and exactly one matching body. The SD
 
 | Kind | Constructor | Body |
 |---|---|---|
-| `stat` | `Stat(title, value, unit)`, `StatTone(w, tone)` | `value`, `unit`, `hint`, `tone` (`ok`, `warn`, `crit`), `href` (an [internal link](#internal-links), host_api 1.5). The host paints the tone only when the value starts with a digit, so a word such as `None` is never green. |
+| `stat` | `Stat(title, value, unit)`, `StatTone(w, tone)` | `value`, `unit`, `hint`, `tone` (`ok`, `warn`, `crit`), `href` (an [internal link](#internal-links), host_api 1.5). The host paints the tone only when the value starts with a digit, so a word such as `None` is never green. A value that does not start with a digit is shown in the smaller word style. |
 | `timeseries` | `Timeseries(title, unit, series...)`, `Series(metric, label)` | `series` list of `{metric, label}`, `range` (`1h`, `6h`, `24h`, `7d`; default `6h`), `unit`. The host draws it from the metric store; your plugin sends no points. A metric must be one of your own (`plugin.<your-id>.*`) or, for host metrics, needs `metrics.read`; another plugin's metric is refused. |
 | `table` | `Table(title, columns, rows)`, `TypedTable(title, cols, cells)` | `columns` and `rows` of strings, or (host_api 1.5) `cols` and `cells` of typed cells (see [Typed tables](#typed-tables)); optional `row_actions` and `row_targets` (see [Table row actions](#table-row-actions)). |
 | `kv` | `KV(title, items...)` | `items` of `{key, value}`. |
