@@ -1,0 +1,744 @@
+package main
+
+import (
+	"net/netip"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	removedValue = "[removed]"
+	noFrames     = "(no Trinetra frames)"
+	minWordBytes = 3
+	maxUsers     = 32
+	maxDecode    = 4
+)
+
+var (
+	pctRe     = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+`)
+	uEscRe    = regexp.MustCompile(`\\u([0-9A-Fa-f]{4})`)
+	jsonEscRe = regexp.MustCompile(`\\[/"]`)
+	breakRe   = regexp.MustCompile(`(?:\r\n|\n|\r|\\r\\n|\\n|\\r)[ \t]*`)
+
+	pemRe      = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`)
+	tokenRe    = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*`)
+	authRe     = regexp.MustCompile(`(?i)\b(bearer|basic)((?:[ \t]|%20|\+)+)([A-Za-z0-9._~+/-]+=*)`)
+	secretKVRe = regexp.MustCompile(`(?i)((?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|session[_-]?id|cookie)[A-Za-z0-9_.-]*)("?\s*[:=]\s*"|'?\s*[:=]\s*'|[:=])([^\s"'&,;}<>]*)`)
+	headerRe   = regexp.MustCompile(`(?i)\b(x-[a-z0-9-]*(?:key|token|secret|auth|signature|session)[a-z0-9-]*|cookie|set-cookie|proxy-authorization)(:[ \t]*)([^\r\n]+)`)
+	userinfoRe = regexp.MustCompile(`([A-Za-z0-9._~-]+):([^\s@/"'<>]+)@`)
+	hexRe      = regexp.MustCompile(`[0-9A-Fa-f]{32,}`)
+	b64Re      = regexp.MustCompile(`[A-Za-z0-9+/_-]{40,}=*`)
+
+	urlRe   = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]{0,30})://([^/\s?#"'<>\\]*)`)
+	emailRe = regexp.MustCompile(`[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*`)
+	macRe   = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})\b`)
+	ip6BrRe = regexp.MustCompile(`\[((?:[0-9A-Fa-f]{1,4}|:)(?::[0-9A-Fa-f]{0,4}){1,7}(?:\.\d{1,3}){0,3})(?:%[0-9A-Za-z._~-]+)?\](?::\d{1,5})?`)
+	ip6Re   = regexp.MustCompile(`((?:[0-9A-Fa-f]{1,4}|:)(?::[0-9A-Fa-f]{0,4}){1,7}(?:\.\d{1,3}){0,3})(?:%[0-9A-Za-z_~-]+)?`)
+	ip4BrRe = regexp.MustCompile(`\[\d{1,3}(?:\.\d{1,3}){3}\](?::\d{1,5})?`)
+	ip4Re   = regexp.MustCompile(`\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2}\b|:\d{1,5}\b)?`)
+
+	homeRe       = regexp.MustCompile(`(?i)(?:/home|/users)/([^/\s"'<>:;,()\[\]]+)(/?)`)
+	rootRe       = regexp.MustCompile(`(?i)/root\b(/?)`)
+	winHomeRe    = regexp.MustCompile(`(?i)\b[a-z]:\\users\\([^\\\s"'<>]+)(\\?)`)
+	userKVRe     = regexp.MustCompile(`(?i)\b(user(?:_?name)?|login|logname|owner)([=:])([^\s"'&,;)}<>\[\]]+)`)
+	userQuoteRe  = regexp.MustCompile(`(?i)\b(user(?:_?name)?|login|logname|owner)("?\s*[:=]\s*")([^"]*)"`)
+	uidRe        = regexp.MustCompile(`\b(uid|gid|euid|egid)=(\d+)\(([^)\s]+)\)`)
+	sudoRe       = regexp.MustCompile(`\bsudo: ([^\s:]+) :`)
+	imageRe      = regexp.MustCompile(`(?i)((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|localhost)(?::\d{1,5})?/)?([a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*)(:[a-z0-9_][a-z0-9_.-]{0,127})?(@sha256:(?:[0-9a-f]{64}|\[token\]))?`)
+	hostKVRe     = regexp.MustCompile(`(?i)\b(host(?:name)?|node(?:_?(?:id|name))?|server|peer|remote(?:_?addr)?|addr(?:ess)?|container(?:_?name)?|image|project|unit|target|instance)([=:])([^\s"'&,;)}<>\[\]]+)`)
+	hostQuoteRe  = regexp.MustCompile(`(?i)\b(host(?:name)?|node(?:_?(?:id|name))?|server|peer|remote(?:_?addr)?|addr(?:ess)?|container(?:_?name)?|image|project|unit|target|instance)("?\s*[:=]\s*")([^"]*)"`)
+	placeholdRe  = regexp.MustCompile(`^(?:(?:host|name)-\d+(?::\d+)?|\[[a-z]+\](?::\d+)?)$`)
+	fqdnRe       = regexp.MustCompile(`[\p{L}\p{N}_][\p{L}\p{N}_-]*(?:\.[\p{L}\p{N}_][\p{L}\p{N}_-]*)*\.\p{L}{2,24}`)
+	goIdentRe    = regexp.MustCompile(`^[a-z][a-z0-9]*\.[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$`)
+	versionRe    = regexp.MustCompile(`^v?\d+(?:\.\d+)*$`)
+	fieldValueRe = regexp.MustCompile(`^[A-Za-z0-9._ -]{1,64}$`)
+
+	frameFuncRe = regexp.MustCompile(`^github\.com/InfoDiveLabs/trinetra(?:-plugins)?/[A-Za-z0-9_./()*\[\]-]+$`)
+	framePkgRe  = regexp.MustCompile(`^(?:internal|sdk|cmd|plugins)(?:/[A-Za-z0-9_.-]+)*$`)
+	frameFileRe = regexp.MustCompile(`^\t\S*?([A-Za-z0-9_.-]+\.go):(\d+)(?: \+0x[0-9a-f]+)?\s*$`)
+)
+
+var notTLD = map[string]bool{
+	"go": true, "json": true, "jsonl": true, "sock": true, "service": true, "yml": true, "yaml": true,
+	"toml": true, "conf": true, "log": true, "txt": true, "md": true, "sh": true, "pid": true,
+	"lock": true, "db": true, "tmp": true, "html": true, "js": true, "css": true, "mod": true, "sum": true,
+}
+
+var vocabulary = map[string]bool{
+	"alerts.deliver": true, "alerts.raise": true, "alerts.read": true, "config.write": true,
+	"docker.control": true, "docker.prune": true, "docker.read": true, "docker.socket": true,
+	"docker.update": true, "errors.read": true, "files.read": true, "files.write": true,
+	"fleet.control": true, "fleet.read": true, "hw.gpu": true, "logs.files": true, "logs.read": true,
+	"metrics.publish": true, "metrics.read": true, "net.icmp": true, "net.listen": true,
+	"net.outbound": true, "net.unix": true, "notify.send": true, "plugins.manage": true,
+	"resources.raise": true, "nav.page": true,
+}
+
+var fieldKeys = map[string]bool{
+	"kind": true, "verb": true, "exit_code": true, "signal": true, "elapsed_ms": true,
+	"timeout_ms": true, "restarts": true, "plugin_version": true, "call": true,
+}
+
+var commonUsers = map[string]bool{"root": true, "user": true, "home": true}
+
+type rule struct {
+	re *regexp.Regexp
+	fn func(s string, m []int) (string, bool)
+}
+
+var prefilter = map[*regexp.Regexp]func(string) bool{
+	pemRe:       has("-----BEGIN"),
+	tokenRe:     has("gh", "xox", "AKIA", "eyJ"),
+	authRe:      hasFold("bearer", "basic"),
+	secretKVRe:  hasFold("pass", "secret", "token", "key", "credential", "session", "cookie"),
+	headerRe:    hasFold("x-", "cookie", "proxy-authorization"),
+	userinfoRe:  has("@"),
+	urlRe:       has("://"),
+	emailRe:     has("@"),
+	ip6BrRe:     has("["),
+	ip6Re:       has(":"),
+	ip4BrRe:     has("["),
+	ip4Re:       has("."),
+	homeRe:      hasFold("/home/", "/users/"),
+	rootRe:      hasFold("/root"),
+	winHomeRe:   has(":\\"),
+	uidRe:       has("id="),
+	sudoRe:      has("sudo: "),
+	userKVRe:    hasFold("user", "login", "logname", "owner"),
+	userQuoteRe: hasFold("user", "login", "logname", "owner"),
+	imageRe:     has("/", ":", "@"),
+	hostKVRe:    has("=", ":"),
+	hostQuoteRe: has("=", ":"),
+	fqdnRe:      has("."),
+}
+
+func has(subs ...string) func(string) bool {
+	return func(s string) bool {
+		for _, x := range subs {
+			if strings.Contains(s, x) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func hasFold(subs ...string) func(string) bool {
+	f := has(subs...)
+	return func(s string) bool { return f(strings.ToLower(s)) }
+}
+
+type redactor struct {
+	place   map[string]string
+	hosts   []string
+	known   *regexp.Regexp
+	users   []string
+	userSet map[string]bool
+	userRe  *regexp.Regexp
+}
+
+func newRedactor(hosts, names []string) *redactor {
+	r := &redactor{place: map[string]string{}, userSet: map[string]bool{}}
+	n := 0
+	for _, h := range hosts {
+		k := nameKey(h)
+		if k == "" || r.place[k] != "" {
+			continue
+		}
+		p := r.hostAlias(k)
+		if p == "" {
+			n++
+			p = "host-" + strconv.Itoa(n)
+		}
+		r.place[k] = p
+		r.hosts = append(r.hosts, k)
+	}
+	n = 0
+	for _, s := range names {
+		k := nameKey(s)
+		if k == "" || r.place[k] != "" {
+			continue
+		}
+		n++
+		r.place[k] = "name-" + strconv.Itoa(n)
+	}
+	var words []string
+	for k := range r.place {
+		if len(k) >= minWordBytes {
+			words = append(words, k)
+		}
+	}
+	if len(words) > 0 {
+		r.known = regexp.MustCompile(`(?i)(?:` + alternation(words) + `)((?:\.[\p{L}\p{N}-]+)*)`)
+	}
+	return r
+}
+
+func nameKey(s string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
+}
+
+func (r *redactor) hostAlias(k string) string {
+	if first, _, ok := strings.Cut(k, "."); ok {
+		if p := r.place[first]; strings.HasPrefix(p, "host-") {
+			return p
+		}
+	}
+	for _, h := range r.hosts {
+		if first, _, ok := strings.Cut(h, "."); ok && first == k {
+			return r.place[h]
+		}
+	}
+	return ""
+}
+
+func alternation(words []string) string {
+	sort.Slice(words, func(i, j int) bool {
+		if len(words[i]) != len(words[j]) {
+			return len(words[i]) > len(words[j])
+		}
+		return words[i] < words[j]
+	})
+	q := make([]string, len(words))
+	for i, w := range words {
+		q[i] = regexp.QuoteMeta(w)
+	}
+	return strings.Join(q, "|")
+}
+
+func (r *redactor) addUser(u string) {
+	k := strings.ToLower(u)
+	if len(k) < minWordBytes || commonUsers[k] || r.userSet[k] || len(r.users) >= maxUsers || strings.ContainsAny(k, "[]~") {
+		return
+	}
+	r.userSet[k] = true
+	r.users = append(r.users, k)
+	r.userRe = regexp.MustCompile(`(?i)(?:` + alternation(append([]string(nil), r.users...)) + `)`)
+}
+
+func (r *redactor) learnUsers(s string) {
+	for _, re := range []*regexp.Regexp{homeRe, winHomeRe, userKVRe, userQuoteRe, sudoRe, uidRe, userinfoRe} {
+		if !prefilter[re](s) {
+			continue
+		}
+		for _, m := range re.FindAllStringSubmatch(s, -1) {
+			if re == uidRe && m[1] != "uid" && m[1] != "euid" {
+				continue
+			}
+			u := m[1]
+			if re == userKVRe || re == userQuoteRe || re == uidRe {
+				u = m[3]
+			}
+			r.addUser(u)
+		}
+	}
+}
+
+func (r *redactor) text(s string) string {
+	s = normalize(s)
+	r.learnUsers(s)
+	for _, pass := range [][]rule{tokenRules, urlRules, emailRules, macRules, ipRules, r.userRules(), imageRules, r.nameRules(), fqdnRules} {
+		for _, ru := range pass {
+			s = replace(s, ru)
+		}
+	}
+	return r.sweep(s)
+}
+
+func (r *redactor) stack(s string) string {
+	s = strings.ToValidUTF8(s, "�")
+	if prefilter[homeRe](s) {
+		for _, m := range homeRe.FindAllStringSubmatch(s, -1) {
+			r.addUser(m[1])
+		}
+	}
+	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
+	var out []string
+	for i := 0; i+1 < len(lines); i++ {
+		fn, created, ok := frameFunc(lines[i])
+		if !ok || !frameFuncRe.MatchString(fn) || r.mentionsKnown(fn) {
+			continue
+		}
+		path, ok := framePath(fn, lines[i+1])
+		if !ok {
+			continue
+		}
+		if created {
+			out = append(out, "created by "+fn)
+		} else {
+			out = append(out, fn+"(...)")
+		}
+		out = append(out, "\t"+path)
+		i++
+	}
+	if len(out) == 0 {
+		return noFrames
+	}
+	return strings.Join(out, "\n")
+}
+
+func (r *redactor) field(key, value string) string {
+	if !fieldKeys[key] || !fieldValueRe.MatchString(value) {
+		return removedValue
+	}
+	k := nameKey(value)
+	if r.place[k] != "" || r.userSet[k] || r.text(value) != value {
+		return removedValue
+	}
+	return value
+}
+
+func (r *redactor) mentionsKnown(s string) bool {
+	for _, ru := range append(r.userRules(), r.nameRules()...) {
+		if replace(s, ru) != s {
+			return true
+		}
+	}
+	return false
+}
+
+func frameFunc(line string) (string, bool, bool) {
+	if line == "" || line[0] == '\t' || line[0] == ' ' {
+		return "", false, false
+	}
+	if rest, ok := strings.CutPrefix(line, "created by "); ok {
+		fn, _, _ := strings.Cut(rest, " in goroutine ")
+		return fn, true, fn != ""
+	}
+	if !strings.HasSuffix(line, ")") {
+		return "", false, false
+	}
+	depth := 0
+	for i := len(line) - 1; i >= 0; i-- {
+		switch line[i] {
+		case ')':
+			depth++
+		case '(':
+			depth--
+			if depth == 0 {
+				return line[:i], false, i > 0
+			}
+		}
+	}
+	return "", false, false
+}
+
+func framePath(fn, line string) (string, bool) {
+	m := frameFileRe.FindStringSubmatch(line)
+	if m == nil {
+		return "", false
+	}
+	rest := strings.TrimPrefix(fn, "github.com/InfoDiveLabs/trinetra-plugins/")
+	if rest == fn {
+		rest = strings.TrimPrefix(fn, "github.com/InfoDiveLabs/trinetra/")
+	}
+	if i := strings.IndexAny(rest, "(["); i >= 0 {
+		rest = rest[:i]
+	}
+	slash := strings.LastIndex(rest, "/")
+	dot := strings.Index(rest[slash+1:], ".")
+	if dot < 0 {
+		return "", false
+	}
+	pkg := rest[:slash+1+dot]
+	if !framePkgRe.MatchString(pkg) {
+		return "", false
+	}
+	return pkg + "/" + m[1] + ":" + m[2], true
+}
+
+func normalize(s string) string {
+	s = strings.ToValidUTF8(s, "�")
+	for range maxDecode {
+		t := uEscRe.ReplaceAllStringFunc(s, func(m string) string {
+			n, _ := strconv.ParseUint(m[2:], 16, 32)
+			return string(rune(n))
+		})
+		t = jsonEscRe.ReplaceAllStringFunc(t, func(m string) string { return m[1:] })
+		t = pctRe.ReplaceAllStringFunc(t, func(m string) string {
+			b := make([]byte, 0, len(m)/3)
+			for i := 0; i+2 < len(m); i += 3 {
+				n, _ := strconv.ParseUint(m[i+1:i+3], 16, 8)
+				b = append(b, byte(n))
+			}
+			return string(b)
+		})
+		t = strings.ToValidUTF8(t, "�")
+		if t == s {
+			break
+		}
+		s = t
+	}
+	return strings.Map(func(c rune) rune {
+		switch {
+		case c >= 0xFF01 && c <= 0xFF5E:
+			return c - 0xFEE0
+		case c == 0x3002 || c == 0xFF61:
+			return '.'
+		case c == 0x2028 || c == 0x2029:
+			return '\n'
+		case c == '\t' || c == '\n' || c == '\r':
+			return c
+		case unicode.Is(unicode.Cf, c) || unicode.IsControl(c):
+			return -1
+		case unicode.IsSpace(c):
+			return ' '
+		}
+		return c
+	}, s)
+}
+
+func replace(s string, ru rule) string {
+	if pre := prefilter[ru.re]; pre != nil && !pre(s) {
+		return s
+	}
+	ms := ru.re.FindAllStringSubmatchIndex(s, -1)
+	if ms == nil {
+		return s
+	}
+	var b strings.Builder
+	last, changed := 0, false
+	for _, m := range ms {
+		rep, ok := ru.fn(s, m)
+		if !ok {
+			continue
+		}
+		b.WriteString(s[last:m[0]])
+		b.WriteString(rep)
+		last, changed = m[1], true
+	}
+	if !changed {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+func (r *redactor) sweep(s string) string {
+	breaks := breakRe.FindAllStringIndex(s, -1)
+	if breaks == nil {
+		return s
+	}
+	var j strings.Builder
+	pos := make([]int, 0, len(s))
+	last := 0
+	for _, br := range append(breaks, []int{len(s), len(s)}) {
+		j.WriteString(s[last:br[0]])
+		for i := last; i < br[0]; i++ {
+			pos = append(pos, i)
+		}
+		last = br[1]
+	}
+	joined := j.String()
+	type edit struct {
+		a, b int
+		rep  string
+	}
+	var edits []edit
+	rules := append(append(append([]rule{}, tokenRules...), emailRules...), macRules...)
+	rules = append(append(append(rules, ipRules...), r.userRules()...), r.nameRules()...)
+	for _, ru := range rules {
+		if pre := prefilter[ru.re]; pre != nil && !pre(joined) {
+			continue
+		}
+		for _, m := range ru.re.FindAllStringSubmatchIndex(joined, -1) {
+			a, b := m[0], m[1]-1
+			if pos[b]-pos[a] == b-a {
+				continue
+			}
+			if rep, ok := ru.fn(joined, m); ok {
+				edits = append(edits, edit{pos[a], pos[b] + 1, rep})
+			}
+		}
+	}
+	if len(edits) == 0 {
+		return s
+	}
+	sort.Slice(edits, func(i, k int) bool { return edits[i].a < edits[k].a })
+	var out strings.Builder
+	last = 0
+	for _, e := range edits {
+		if e.a < last {
+			continue
+		}
+		out.WriteString(s[last:e.a])
+		out.WriteString(e.rep)
+		last = e.b
+	}
+	out.WriteString(s[last:])
+	return out.String()
+}
+
+func fixed(rep string) func(string, []int) (string, bool) {
+	return func(string, []int) (string, bool) { return rep, true }
+}
+
+func group(s string, m []int, g int) string {
+	if m[2*g] < 0 {
+		return ""
+	}
+	return s[m[2*g]:m[2*g+1]]
+}
+
+func runeBefore(s string, i int) rune {
+	if i <= 0 {
+		return ' '
+	}
+	c, _ := utf8.DecodeLastRuneInString(s[:i])
+	return c
+}
+
+func runeAfter(s string, i int) rune {
+	if i >= len(s) {
+		return ' '
+	}
+	c, _ := utf8.DecodeRuneInString(s[i:])
+	return c
+}
+
+func isWord(c rune) bool {
+	return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '-'
+}
+
+func isPlaceholder(v string) bool {
+	return placeholdRe.MatchString(v) || strings.HasPrefix(v, "~")
+}
+
+var tokenRules = []rule{
+	{pemRe, fixed("[token]")},
+	{tokenRe, fixed("[token]")},
+	{authRe, func(s string, m []int) (string, bool) {
+		v := group(s, m, 3)
+		if len(v) < 8 || (strings.EqualFold(group(s, m, 1), "basic") && !mixedCase(v)) {
+			return "", false
+		}
+		return group(s, m, 1) + group(s, m, 2) + "[token]", true
+	}},
+	{headerRe, func(s string, m []int) (string, bool) {
+		return group(s, m, 1) + group(s, m, 2) + "[token]", group(s, m, 3) != "[token]"
+	}},
+	{secretKVRe, func(s string, m []int) (string, bool) {
+		v := group(s, m, 3)
+		if v == "" || v == "[token]" {
+			return "", false
+		}
+		return group(s, m, 1) + group(s, m, 2) + "[token]", true
+	}},
+	{userinfoRe, fixed("[user]:[token]@")},
+	{hexRe, fixed("[token]")},
+	{b64Re, func(s string, m []int) (string, bool) { return "[token]", looksLikeKey(s[m[0]:m[1]]) }},
+}
+
+func mixedCase(v string) bool {
+	var upper, lower, other int
+	for i, c := range v {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			if i > 0 {
+				upper++
+			}
+		case c >= 'a' && c <= 'z':
+			lower++
+		default:
+			other++
+		}
+	}
+	return other > 0 || (upper > 0 && lower > 0)
+}
+
+func looksLikeKey(v string) bool {
+	v = strings.TrimRight(v, "=")
+	if !strings.ContainsAny(v, "0123456789") || strings.IndexFunc(v, unicode.IsLetter) < 0 {
+		return false
+	}
+	if strings.Contains(v, "/") {
+		for _, seg := range strings.Split(v, "/") {
+			if len(seg) >= 4 && strings.Trim(seg, "abcdefghijklmnopqrstuvwxyz-_") == "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+var urlRules = []rule{{urlRe, func(s string, m []int) (string, bool) {
+	host := strings.ToLower(group(s, m, 2))
+	if host == "" || host == "github.com" || host == "[host]" {
+		return "", false
+	}
+	return group(s, m, 1) + "://[host]", true
+}}}
+
+var emailRules = []rule{{emailRe, func(s string, m []int) (string, bool) {
+	_, domain, _ := strings.Cut(s[m[0]:m[1]], "@")
+	first, _, _ := strings.Cut(strings.ToLower(domain), ".")
+	if strings.HasPrefix(first, "sha") && strings.Trim(first[3:], "0123456789") == "" && len(first) > 3 {
+		return "", false
+	}
+	if versionRe.MatchString(strings.ToLower(domain)) {
+		return "", false
+	}
+	return "[email]", true
+}}}
+
+var macRules = []rule{{macRe, fixed("[mac]")}}
+
+var ipRules = []rule{
+	{ip6BrRe, func(s string, m []int) (string, bool) { return "[ip]", isIPv6(group(s, m, 1)) }},
+	{ip6Re, func(s string, m []int) (string, bool) {
+		p, n := runeBefore(s, m[0]), runeAfter(s, m[1])
+		if isWord(p) || p == ':' || p == '.' || isWord(n) {
+			return "", false
+		}
+		return "[ip]", isIPv6(group(s, m, 1))
+	}},
+	{ip4BrRe, fixed("[ip]")},
+	{ip4Re, func(s string, m []int) (string, bool) {
+		p, n := runeBefore(s, m[0]), runeAfter(s, m[1])
+		return "[ip]", !unicode.IsDigit(p) && !unicode.IsDigit(n)
+	}},
+}
+
+func isIPv6(s string) bool {
+	a, err := netip.ParseAddr(s)
+	return err == nil && a.Is6()
+}
+
+func (r *redactor) userRules() []rule {
+	rules := []rule{
+		{homeRe, func(s string, m []int) (string, bool) { return "~" + group(s, m, 2), true }},
+		{rootRe, func(s string, m []int) (string, bool) { return "~" + group(s, m, 1), true }},
+		{winHomeRe, func(s string, m []int) (string, bool) { return "~" + group(s, m, 2), true }},
+		{uidRe, func(s string, m []int) (string, bool) {
+			return group(s, m, 1) + "=" + group(s, m, 2) + "([user])", group(s, m, 3) != "[user]"
+		}},
+		{sudoRe, func(s string, m []int) (string, bool) { return "sudo: [user] :", group(s, m, 1) != "[user]" }},
+		{userKVRe, func(s string, m []int) (string, bool) { return group(s, m, 1) + group(s, m, 2) + "[user]", true }},
+		{userQuoteRe, func(s string, m []int) (string, bool) {
+			v := group(s, m, 3)
+			return group(s, m, 1) + group(s, m, 2) + "[user]\"", v != "" && v != "[user]"
+		}},
+	}
+	if r.userRe != nil {
+		rules = append(rules, rule{r.userRe, func(s string, m []int) (string, bool) {
+			return "[user]", wordAt(s, m[0], m[1])
+		}})
+	}
+	return rules
+}
+
+func wordAt(s string, a, b int) bool {
+	p, n := runeBefore(s, a), runeAfter(s, b)
+	if isWord(p) || p == '.' || isWord(n) {
+		return false
+	}
+	return !(p == '[' && n == ']')
+}
+
+var imageRules = []rule{{imageRe, func(s string, m []int) (string, bool) {
+	ref := strings.ToLower(s[m[0]:m[1]])
+	p := runeBefore(s, m[0])
+	if isWord(p) || strings.ContainsRune("./:@~[", p) {
+		return "", false
+	}
+	if strings.HasPrefix(ref, "ghcr.io/infodivelabs/") || strings.HasPrefix(ref, "github.com/infodivelabs/") {
+		return "", false
+	}
+	reg, path, tag, digest := group(s, m, 1), group(s, m, 2), group(s, m, 3), group(s, m, 4)
+	last := path[strings.LastIndex(path, "/")+1:]
+	fileLine := tag != "" && strings.Contains(last, ".") && strings.Trim(tag[1:], "0123456789") == ""
+	switch {
+	case digest != "":
+		return "[image]", true
+	case fileLine:
+		return "", false
+	case reg != "":
+		return "[image]", true
+	case strings.Contains(path, "/"):
+		return "[image]", tag != ""
+	}
+	t := strings.ToLower(tag)
+	if strings.HasPrefix(strings.ToLower(path), "trinetra") || strings.IndexFunc(path, unicode.IsLetter) < 0 {
+		return "", false
+	}
+	return "[image]", t == ":latest" || strings.ContainsAny(t, ".-")
+}}}
+
+func (r *redactor) nameRules() []rule {
+	var rules []rule
+	if r.known != nil {
+		rules = append(rules, rule{r.known, func(s string, m []int) (string, bool) {
+			if !wordAt(s, m[0], m[1]) {
+				return "", false
+			}
+			base := s[m[0]:m[2]]
+			p := r.place[strings.ToLower(base)]
+			if p == "" {
+				return "[host]", true
+			}
+			if strings.HasPrefix(p, "name-") {
+				return p + group(s, m, 1), true
+			}
+			return p, true
+		}})
+	}
+	kv := func(rep string) func(string, []int) (string, bool) {
+		return func(s string, m []int) (string, bool) {
+			v := group(s, m, 3)
+			if v == "" || isPlaceholder(v) || strings.HasPrefix(strings.ToLower(v), "ghcr.io/infodivelabs/") {
+				return "", false
+			}
+			return group(s, m, 1) + group(s, m, 2) + rep + s[m[7]:m[1]], true
+		}
+	}
+	return append(rules, rule{hostKVRe, kvKind(kv)}, rule{hostQuoteRe, kvKind(kv)})
+}
+
+func kvKind(kv func(string) func(string, []int) (string, bool)) func(string, []int) (string, bool) {
+	host, name := kv("[host]"), kv("[name]")
+	return func(s string, m []int) (string, bool) {
+		k := strings.ToLower(group(s, m, 1))
+		for _, w := range []string{"container", "image", "project", "unit", "target"} {
+			if strings.HasPrefix(k, w) {
+				return name(s, m)
+			}
+		}
+		return host(s, m)
+	}
+}
+
+var fqdnRules = []rule{{fqdnRe, func(s string, m []int) (string, bool) {
+	if isWord(runeAfter(s, m[1])) {
+		return "", false
+	}
+	name := s[m[0]:m[1]]
+	low := strings.ToLower(name)
+	if low == "ghcr.io" && strings.HasPrefix(strings.ToLower(s[m[1]:]), "/infodivelabs/") {
+		return "", false
+	}
+	keep := ""
+	for {
+		i := strings.LastIndex(low, ".")
+		if i < 0 {
+			return "", false
+		}
+		if tld := low[i+1:]; notTLD[tld] {
+			keep = name[i:] + keep
+			name, low = name[:i], low[:i]
+			continue
+		}
+		tld := low[i+1:]
+		if n := utf8.RuneCountInString(tld); n < 2 || n > 24 || strings.IndexFunc(tld, func(c rune) bool { return !unicode.IsLetter(c) }) >= 0 {
+			return "", false
+		}
+		break
+	}
+	if low == "github.com" || vocabulary[low] || goIdentRe.MatchString(name) {
+		return "", false
+	}
+	return "[host]" + keep, true
+}}}
