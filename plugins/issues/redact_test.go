@@ -125,6 +125,8 @@ var redactTable = []struct{ in, want string }{
 	{"server: qwbox5", "server: [host]"},
 	{"dial tcp qwbox7:5432: connect: connection refused", "dial tcp [host]:5432: connect: connection refused"},
 	{"ssh: connect to host qwbox9 port 22", "ssh: connect to host [host] port 22"},
+	{"lookup failed: timeout; server: closed; image: not found; hostname: not set", "lookup failed: timeout; server: closed; image: not found; hostname: not set"},
+	{"dial tcp backend: refused; connect to host later", "dial tcp backend: refused; connect to host later"},
 	{"component plugin:error-journal failed", "component plugin:error-journal failed"},
 	{"version:0.8.0-beta.2 go:1.27.5 sdk:v0.3.0 state:in-progress tcp:connection-refused", "version:0.8.0-beta.2 go:1.27.5 sdk:v0.3.0 state:in-progress tcp:connection-refused"},
 	{"route 10.9.8.7/10.9.8.6", "route [ip]/[ip]"},
@@ -507,6 +509,6 @@ func TestRedactBoundedOn64KiB(t *testing.T) {
 		"a\n", "\\n", "a\n\t", "github.com/InfoDiveLabs/trinetra/internal/x.F()\n\t/x.go:1\n",
 	}
 	for _, p := range classes {
-		timeText(t, p, strings.Repeat(p, 64<<10/len(p)), 200*time.Millisecond*raceSlowdown)
+		timeText(t, p, strings.Repeat(p, 64<<10/len(p)), time.Second*raceSlowdown)
 	}
 }

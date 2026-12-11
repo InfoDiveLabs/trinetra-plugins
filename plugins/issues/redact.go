@@ -941,6 +941,9 @@ func (r *redactor) nameRules() []rule {
 			if v == "" || placeholdRe.MatchString(v) || strings.HasPrefix(v, "~") || plainValRe.MatchString(v) || protectedRef(v) {
 				return "", false
 			}
+			if strings.ContainsAny(group(s, m, 2), " \t") && !strings.ContainsAny(v, "0123456789.-_") {
+				return "", false
+			}
 			return group(s, m, 1) + group(s, m, 2) + rep + s[m[7]:m[1]], true
 		}
 	}
@@ -958,6 +961,11 @@ func (r *redactor) nameRules() []rule {
 		v := group(s, m, 3)
 		core := strings.TrimRight(v, ".")
 		if core == "" || placeTokRe.MatchString(core) || never[strings.ToLower(core)] {
+			return "", false
+		}
+		after := strings.ToLower(s[m[1]:min(len(s), m[1]+6)])
+		port := len(after) > 1 && after[0] == ':' && after[1] >= '0' && after[1] <= '9'
+		if !strings.Contains(core, ".") && !port && !strings.HasPrefix(after, " on ") && !strings.HasPrefix(after, " port ") {
 			return "", false
 		}
 		return group(s, m, 1) + group(s, m, 2) + "[host]" + v[len(core):], true
