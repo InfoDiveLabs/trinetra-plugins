@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -8,7 +9,7 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 )
 
-const emptyHint = "No checks configured. Add lines in the plugin settings, for example: nightly-backup every=24h grace=1h"
+type checkView = Row
 
 func baseURL(publicURL, listen string) string {
 	if u := strings.TrimRight(strings.TrimSpace(publicURL), "/"); u != "" {
@@ -23,53 +24,68 @@ func baseURL(publicURL, listen string) string {
 
 func pingURL(base, token string) string { return base + "/ping/" + token }
 
-func fmtTime(t time.Time) string {
+func timeCell(t time.Time) pluginsdk.Cell {
 	if t.IsZero() {
-		return "never"
+		return pluginsdk.EmptyCell()
 	}
-	return t.UTC().Format("2006-01-02 15:04:05 UTC")
+	return pluginsdk.TextCell(t.UTC().Format("2006-01-02 15:04 UTC"))
 }
 
-func firstLine(s string, n int) string {
+func stateCell(status string) pluginsdk.Cell {
+	switch status {
+	case "up":
+		return pluginsdk.BadgeCell("up", "ok")
+	case "late":
+		return pluginsdk.BadgeCell("late", "crit")
+	case "failed":
+		return pluginsdk.BadgeCell("failed", "crit")
+	}
+	return pluginsdk.BadgeCell("waiting", "muted")
+}
+
+func outputCell(s string) pluginsdk.Cell {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	if len(s) > n {
-		s = strings.ToValidUTF8(s[:n], "") + "..."
+	if len(s) > 120 {
+		s = strings.ToValidUTF8(s[:117], "") + "..."
 	}
-	return s
+	if s == "" {
+		return pluginsdk.EmptyCell()
+	}
+	return pluginsdk.TextCell(s)
 }
 
-// ChecksPage renders the check table and the copy-paste snippets.
-func ChecksPage(rows []Row, base string) []pluginsdk.Widget {
-	if len(rows) == 0 {
-		return []pluginsdk.Widget{pluginsdk.Text("Heartbeat", emptyHint)}
+// groupID derives a valid, unique group id for check number i.
+func groupID(i int) string { return fmt.Sprintf("c%d", i+1) }
+
+// pageWidgets returns the check table and, per check, its copyable snippets; without a token secret or checks it returns nothing and state "unconfigured".
+func pageWidgets(checks []checkView, base string, configured bool) (ws []pluginsdk.Widget, state string) {
+	if !configured || len(checks) == 0 {
+		return nil, "unconfigured"
 	}
-	items := make([]pluginsdk.StatusItem, 0, len(rows))
-	trs := make([][]string, 0, len(rows))
-	for _, r := range rows {
-		item := pluginsdk.StatusItem{Name: r.Name, State: "unknown", Detail: "waiting for first check-in"}
-		switch r.Status {
-		case "up":
-			item.State, item.Detail = "up", "last success "+fmtTime(r.LastSuccess)
-		case "late":
-			item.State, item.Detail = "down", "late, last success "+fmtTime(r.LastSuccess)
-		case "failed":
-			item.State, item.Detail = "down", "failed"
-		}
-		items = append(items, item)
-		trs = append(trs, []string{r.Name, r.Schedule, r.Status, fmtTime(r.LastPing), firstLine(r.Output, 120), pingURL(base, r.Token)})
+	cols := []pluginsdk.Column{
+		{Label: "Check", Priority: "title"},
+		{Label: "State"},
+		{Label: "Last ping", Align: "end"},
+		{Label: "Next due", Align: "end"},
+		{Label: "Last output", Wrap: true, Mono: true, Priority: "low"},
 	}
-	out := []pluginsdk.Widget{
-		pluginsdk.Status("Checks", items...),
-		pluginsdk.Table("Details", []string{"Name", "Schedule", "Status", "Last ping", "Last output", "Ping URL"}, trs),
+	cells := make([][]pluginsdk.Cell, 0, len(checks))
+	for _, r := range checks {
+		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), timeCell(r.NextDue), outputCell(r.Output)})
 	}
-	return append(out, Snippets(pingURL(base, rows[0].Token), rows[0].Name)...)
+	ws = append(ws, pluginsdk.TypedTable("Checks", cols, cells))
+	for i, r := range checks {
+		ws = append(ws, pluginsdk.Grouped(groupID(i), Snippets(pingURL(base, r.Token), r.Name)...)...)
+	}
+	return ws, ""
 }
 
-// Snippets returns copy-paste integrations for the ping URL url of check name.
+// Snippets returns the ping URL and copy-paste integrations for check name, as code widgets.
 func Snippets(url, name string) []pluginsdk.Widget {
 	curl := "curl -fsS -m 10 --retry 3 "
 	return []pluginsdk.Widget{
-		pluginsdk.Text("curl (example for "+name+")", strings.Join([]string{
+		pluginsdk.Code(name+" ping URL", url),
+		pluginsdk.Code("curl", strings.Join([]string{
 			"# success",
 			curl + url,
 			"# signal the start, then report the exit code and the last output",
@@ -77,9 +93,9 @@ func Snippets(url, name string) []pluginsdk.Widget {
 			"./job.sh > /tmp/job.log 2>&1",
 			curl + "--data-binary @/tmp/job.log " + url + "/$?",
 		}, "\n")),
-		pluginsdk.Text("restic", "restic backup /data && "+curl+url),
-		pluginsdk.Text("borgmatic", "# in the borgmatic configuration\nhealthchecks:\n    ping_url: "+url),
-		pluginsdk.Text("Proxmox backup (vzdump hook script)", strings.Join([]string{
+		pluginsdk.Code("restic", "restic backup /data && "+curl+url),
+		pluginsdk.Code("borgmatic", "# in the borgmatic configuration\nhealthchecks:\n    ping_url: "+url),
+		pluginsdk.Code("Proxmox backup (vzdump hook script)", strings.Join([]string{
 			"# /usr/local/bin/vzdump-hook.sh, then add: script: /usr/local/bin/vzdump-hook.sh to /etc/vzdump.conf",
 			"#!/bin/bash",
 			`case "$1" in`,

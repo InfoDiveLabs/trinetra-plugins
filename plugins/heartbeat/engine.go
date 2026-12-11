@@ -57,7 +57,7 @@ type tokenEntry struct{ token, name string }
 // Row is one check as shown on the page.
 type Row struct {
 	Name, Schedule, Status, Output, Token string
-	LastPing, LastSuccess                 time.Time
+	LastPing, LastSuccess, NextDue        time.Time
 	Exit                                  int
 }
 
@@ -388,7 +388,11 @@ func (e *Engine) Rows() []Row {
 				tok = t.token
 			}
 		}
-		rows = append(rows, Row{Name: c.Name, Schedule: c.Schedule(), Status: e.statusLocked(c, s, now), Output: s.Output,
+		base := s.LastSuccess
+		if base.IsZero() {
+			base = s.Created
+		}
+		rows = append(rows, Row{NextDue: c.Due(base), Name: c.Name, Schedule: c.Schedule(), Status: e.statusLocked(c, s, now), Output: s.Output,
 			Token: tok, LastPing: s.LastPing, LastSuccess: s.LastSuccess, Exit: s.Exit})
 	}
 	return rows

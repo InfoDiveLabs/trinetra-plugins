@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "heartbeat",
   "name": "Heartbeat",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "Cron jobs, scripts and backups check in over HTTP. Alerts when a check-in is late or reports a failure, with the last output.",
-  "host_api": "^1.0",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["net.listen", "metrics.publish", "alerts.raise"],
   "permission_reasons": {
     "net.listen": "Opens the HTTP port that cron jobs and scripts call to check in.",
@@ -52,7 +53,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Heartbeat settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "checks", "title": "Heartbeat", "min_role": "admin"}
+      {"slot": "nav.page", "id": "checks", "title": "Heartbeat", "min_role": "admin", "section": "monitor", "icon": "clock", "order": 20}
     ]
   }
 }

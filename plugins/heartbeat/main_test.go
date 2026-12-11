@@ -32,7 +32,7 @@ func loadManifest(t *testing.T) manifest.Manifest {
 func TestManifestValid(t *testing.T) {
 	pluginsdktest.Check(t)
 	m := loadManifest(t)
-	if m.ID != "heartbeat" || m.HostAPI != "^1.0" {
+	if m.ID != "heartbeat" || m.HostAPI != "^1.5" {
 		t.Fatalf("id %q host_api %q", m.ID, m.HostAPI)
 	}
 	want := map[manifest.Permission]bool{manifest.PermNetListen: true, manifest.PermMetricsPublish: true, manifest.PermAlertsRaise: true}
