@@ -68,9 +68,10 @@ func newApp() *app {
 	}
 	a.p.OnConfig(a.apply)
 	a.p.HandleValidateConfig(validateConfig)
-	a.p.HandleSlot("objectives", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
+	a.p.HandleSlotState("objectives", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
 		objs, st, notes := a.snapshot()
-		return ObjectivesPage(objs, st, notes), nil
+		ws, state := objectivesWidgets(objs, st, notes)
+		return ws, state, nil
 	})
 	return a
 }

@@ -5,51 +5,84 @@ import (
 	"strings"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
-const emptyHint = "No objectives configured. Add lines in the plugin settings, for example: web series=cpu good=\"< 90\" target=99 window=7d"
-
-// ObjectivesPage renders the nav page: notes, an objectives table and a budget chart.
-func ObjectivesPage(objs []Objective, st map[string]ObjState, notes []string) []pluginsdk.Widget {
-	if len(objs) == 0 && len(notes) == 0 {
-		return []pluginsdk.Widget{pluginsdk.Text("Objectives", emptyHint)}
+// objectivesWidgets is the page plus the slot state: unconfigured when nothing is set up.
+func objectivesWidgets(objs []Objective, st map[string]ObjState, notes []string) ([]pluginsdk.Widget, string) {
+	ws := ObjectivesPage(objs, st, notes)
+	if len(ws) == 0 {
+		return nil, "unconfigured"
 	}
+	return ws, ""
+}
+
+func stateBadge(s ObjState) protocol.Cell {
+	t := stateText(s)
+	tone := "muted"
+	switch {
+	case s.Err != "", s.Fast, s.Verdict.Remaining < 0 && s.Verdict.HasBudget:
+		tone = "crit"
+	case s.Slow:
+		tone = "warn"
+	case t == "ok":
+		tone = "ok"
+	}
+	return pluginsdk.BadgeCell(t, tone)
+}
+
+func budgetCell(s ObjState) protocol.Cell {
+	v := s.Verdict
+	if s.Err != "" || s.Waiting || !v.HasBudget {
+		return pluginsdk.EmptyCell()
+	}
+	tone := "ok"
+	switch {
+	case s.Fast, v.Remaining < 0:
+		tone = "crit"
+	case s.Slow:
+		tone = "warn"
+	}
+	return pluginsdk.MeterCell(fmt.Sprintf("%.1f%%", v.Remaining), min(max(v.Remaining/100, 0), 1), tone)
+}
+
+// ObjectivesPage renders the nav page: problems, one typed objectives table and a budget chart.
+func ObjectivesPage(objs []Objective, st map[string]ObjState, notes []string) []pluginsdk.Widget {
 	var out []pluginsdk.Widget
 	if len(notes) > 0 {
-		out = append(out, pluginsdk.Text("Settings problems", joinErrs(notes)))
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Settings problems", joinErrs(notes))))
 	}
 	if len(objs) == 0 {
-		return append(out, pluginsdk.Text("Objectives", emptyHint))
+		return out
 	}
-	rows := make([][]string, 0, len(objs))
+	cols := []pluginsdk.Column{
+		{Label: "Objective", Priority: "title"},
+		{Label: "Target", Align: "end"},
+		{Label: "Current", Align: "end"},
+		{Label: "Budget left"},
+		{Label: "State"},
+	}
+	cells := make([][]protocol.Cell, 0, len(objs))
 	var series []pluginsdk.SeriesRef
 	var errLines []string
 	for _, o := range objs {
 		s := st[o.Name]
-		row := []string{o.Name, o.Series, fmt.Sprintf("%g%% over %s", o.Target, windowText(o.Window)), "-", "-", "-", "-", stateText(s)}
-		if v := s.Verdict; s.Err == "" {
-			if v.HasBudget {
-				row[3] = fmt.Sprintf("%.3f%%", v.GoodPct)
-				row[4] = fmt.Sprintf("%.1f%%", v.Remaining)
-			}
-			if v.HasBurn1h {
-				row[5] = fmt.Sprintf("%.2f", v.Burn1h)
-			}
-			if v.HasBurn6h {
-				row[6] = fmt.Sprintf("%.2f", v.Burn6h)
-			}
+		cur := pluginsdk.EmptyCell()
+		if s.Err == "" && !s.Waiting && s.Verdict.HasBudget {
+			cur = pluginsdk.TextCell(fmt.Sprintf("%.3f%%", s.Verdict.GoodPct))
 		}
 		if s.Err != "" {
 			errLines = append(errLines, o.Name+": "+s.Err)
 		}
-		rows = append(rows, row)
+		target := pluginsdk.TextCell(fmt.Sprintf("%g%% over %s", o.Target, windowText(o.Window)))
+		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(o.Name), target, cur, budgetCell(s), stateBadge(s)})
 		if len(series) < pluginsdk.MaxSeriesPerChart {
 			series = append(series, pluginsdk.Series(fmt.Sprintf(budgetSeriesFmt, o.Name), o.Name))
 		}
 	}
-	out = append(out, pluginsdk.Table("Objectives", []string{"Name", "Series", "Target", "Good", "Budget left", "Burn 1h", "Burn 6h", "State"}, rows))
+	out = append(out, pluginsdk.TypedTable("Objectives", cols, cells))
 	if len(errLines) > 0 {
-		out = append(out, pluginsdk.Text("Series errors", strings.Join(errLines, "\n")))
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Series errors", strings.Join(errLines, "\n"))))
 	}
 	return append(out, pluginsdk.Timeseries("Error budget remaining", "%", series...))
 }

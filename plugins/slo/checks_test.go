@@ -29,9 +29,16 @@ func tableRow(t *testing.T, h *pluginsdktest.FakeHost, name string) []string {
 	}
 	for _, w := range res.Widgets {
 		if w.Kind == protocol.WidgetTable && w.Title == "Objectives" {
-			for _, r := range w.Table.Rows {
-				if r[0] == name {
-					return r
+			for _, r := range w.Table.Cells {
+				if r[0].Text == name {
+					out := make([]string, len(r))
+					for i, c := range r {
+						out[i] = c.Text
+						if c.Empty {
+							out[i] = "-"
+						}
+					}
+					return out
 				}
 			}
 		}
@@ -67,7 +74,7 @@ func TestSLOChecksTarget(t *testing.T) {
 	t.Cleanup(a.stop)
 	waitFor(t, "75% good", func() bool {
 		r := tableRow(t, h, "web")
-		return r != nil && r[3] == "75.000%"
+		return r != nil && r[2] == "75.000%"
 	})
 }
 
@@ -115,7 +122,7 @@ func TestSLOWindowLongerThanHistory(t *testing.T) {
 	if st := h.Status().State; st != "ok" {
 		t.Fatalf("a window still filling is not degraded: %q", st)
 	}
-	if r := tableRow(t, h, "web"); r[3] != "100.000%" {
+	if r := tableRow(t, h, "web"); r[2] != "100.000%" {
 		t.Fatalf("budget not computed on available data: %v", r)
 	}
 }
@@ -203,7 +210,7 @@ func TestSLOTruncatedHostReportsError(t *testing.T) {
 	t.Cleanup(a.stop)
 	waitFor(t, "error row", func() bool {
 		r := tableRow(t, h, "web")
-		return r != nil && r[len(r)-1] == "error" && r[3] == "-"
+		return r != nil && r[len(r)-1] == "error" && r[2] == "-"
 	})
 }
 

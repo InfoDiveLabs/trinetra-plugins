@@ -64,7 +64,7 @@ Two per objective, published once a minute when there is data:
 - `<name>.budget_remaining_pct` (full name `plugin.slo.<name>.budget_remaining_pct`): 100 means none spent, 0 is exhausted, below 0 is overspent.
 - `<name>.burn_1h`: burn rate over the last hour.
 
-The page lists every objective with its good percentage, budget left, burn rates and state, and charts the remaining budget.
+The page, under Monitor in the sidebar, lists every objective with its target, current good percentage, a budget-left meter and a state badge, and charts the remaining budget. With no objectives configured it shows the host's not-set-up page.
 
 ## Build
 

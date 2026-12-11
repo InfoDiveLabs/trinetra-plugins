@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "forecast",
   "name": "Forecast",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "Capacity forecasting: days until each disk, memory and ZFS pool is full, with alerts when one is filling up.",
-  "host_api": "^1.0",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["metrics.read", "metrics.publish", "alerts.raise"],
   "permission_reasons": {
     "metrics.read": "Reads disk, memory and ZFS pool usage history to fit a trend.",
@@ -40,7 +41,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Forecast settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "capacity", "title": "Capacity", "min_role": "viewer"},
+      {"slot": "nav.page", "id": "capacity", "title": "Capacity", "min_role": "viewer", "icon": "trending-up", "order": 30},
       {"slot": "dashboard.panel", "id": "overview", "title": "Capacity forecast", "min_role": "viewer"}
     ]
   }
