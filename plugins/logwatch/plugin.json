@@ -50,7 +50,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Logwatch settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "rules", "title": "Logwatch", "min_role": "viewer", "icon": "file-text", "order": 45}
+      {"slot": "nav.page", "id": "rules", "title": "Logwatch", "min_role": "viewer", "section": "monitor", "icon": "file-text", "order": 65}
     ]
   }
 }

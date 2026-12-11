@@ -54,7 +54,7 @@ func TestManifestValid(t *testing.T) {
 		}
 	}
 	nav, _ := m.SlotDecl(manifest.SlotNavPage, "rules")
-	if nav.Section != "" || nav.Icon != "file-text" || nav.Order != 45 {
+	if nav.Section != "monitor" || nav.Icon != "file-text" || nav.Order != 65 {
 		t.Errorf("nav slot = %+v", nav)
 	}
 	if m.HostAPI != "^1.5" || m.MinTrinetra != "0.8.0-beta.3" || m.Version != "0.3.0" {
