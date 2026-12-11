@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/InfoDiveLabs/trinetra/sdk/manifest"
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 )
 
@@ -26,11 +27,12 @@ const (
 
 type result struct {
 	at        time.Time
-	stats     []Stat
+	stats     []alertStat
 	events    int
 	truncated bool
 	oldest    int64
 	loaded    bool
+	byKey     map[string]alertStat
 }
 
 type app struct {
@@ -47,10 +49,15 @@ func newApp() *app {
 	a := &app{p: pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON}), now: time.Now, loc: time.Local}
 	a.p.HandleSlot("noise", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
 		a.mu.Lock()
-		res, problem := a.res, a.problem
+		res := a.res
 		a.mu.Unlock()
-		return NoisePage(res, problem, a.loc), nil
+		if key, ok := req.Context.Params["alert"]; ok || req.Slot == manifest.SlotAlertSection {
+			s, found := res.byKey[key]
+			return sectionWidgets(s, found), nil
+		}
+		return pageWidgets(res.stats), nil
 	})
+	a.p.HandleRows("noise", a.rows)
 	return a
 }
 
@@ -67,8 +74,12 @@ func (a *app) recompute() {
 		return
 	}
 	stats := Analyze(recs, a.loc)
+	byKey := make(map[string]alertStat, len(stats))
+	for _, s := range stats {
+		byKey[s.Key] = s
+	}
 	a.mu.Lock()
-	a.res = result{at: now, stats: stats, events: len(recs), truncated: truncated, oldest: oldest, loaded: true}
+	a.res = result{at: now, stats: stats, byKey: byKey, events: len(recs), truncated: truncated, oldest: oldest, loaded: true}
 	a.problem = ""
 	a.mu.Unlock()
 	msg := fmt.Sprintf("%d alerts seen in the last 7 days", len(stats))
