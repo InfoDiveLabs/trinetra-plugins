@@ -28,16 +28,30 @@ func containerCell(r Rule, v view) protocol.Cell {
 	return pluginsdk.TextCell(r.Container)
 }
 
-func stateCell(r Rule, v view, firing bool) protocol.Cell {
+func anyMatch(glob string, set map[string]bool) bool {
+	for n := range set {
+		if ok, _ := path.Match(glob, n); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// stateCell returns the badge and whether the rule's match count is known.
+func stateCell(r Rule, v view, firing bool) (protocol.Cell, bool) {
 	switch {
 	case firing:
-		return pluginsdk.BadgeCell("firing", "crit")
+		return pluginsdk.BadgeCell("firing", "crit"), true
 	case !v.listed:
-		return pluginsdk.BadgeCell("unknown", "muted")
+		return pluginsdk.BadgeCell("unknown", "muted"), false
+	case anyMatch(r.Container, v.failed):
+		return pluginsdk.BadgeCell("read failed", "warn"), false
+	case anyMatch(r.Container, v.skipped):
+		return pluginsdk.BadgeCell("not checked", "muted"), false
 	case !globMatchesAny(r.Container, v.running):
-		return pluginsdk.BadgeCell("no matching container", "muted")
+		return pluginsdk.BadgeCell("no matching container", "muted"), true
 	}
-	return pluginsdk.BadgeCell("quiet", "ok")
+	return pluginsdk.BadgeCell("quiet", "ok"), true
 }
 
 // RulesPage renders the nav page and its slot state: one table row per rule.
@@ -70,14 +84,15 @@ func RulesPage(v view) ([]pluginsdk.Widget, string) {
 	for _, r := range v.rules {
 		_, firing := last[r.Name]
 		matches, lastCell := pluginsdk.EmptyCell(), pluginsdk.EmptyCell()
-		if !v.lastPoll.IsZero() {
+		state, known := stateCell(r, v, firing)
+		if known && !v.lastPoll.IsZero() {
 			matches = pluginsdk.TextCell(strconv.Itoa(v.counts[r.Name]))
 		}
 		if firing {
 			lastCell = pluginsdk.TextCell(last[r.Name].UTC().Format("15:04:05 UTC"))
 		}
 		cells = append(cells, []protocol.Cell{
-			pluginsdk.TextCell(r.Name), containerCell(r, v), stateCell(r, v, firing),
+			pluginsdk.TextCell(r.Name), containerCell(r, v), state,
 			matches, lastCell, pluginsdk.TextCell(r.MatchSrc),
 		})
 	}

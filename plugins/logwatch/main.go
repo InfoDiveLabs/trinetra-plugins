@@ -45,6 +45,8 @@ type app struct {
 	lastCount map[string]int
 	running   []string
 	listed    bool
+	failed    map[string]bool
+	skipped   map[string]bool
 }
 
 func newApp() *app {
@@ -150,20 +152,25 @@ func (a *app) pollOnce(now time.Time) {
 	}
 	keep := map[string]bool{}
 	var errs []string
+	failed, skipped := map[string]bool{}, map[string]bool{}
 	polled := 0
 	for _, c := range conts {
 		if c.State != "running" || !a.engine.Wants(c.Name) {
 			continue
 		}
 		if polled == maxPolled {
-			errs = append(errs, fmt.Sprintf("only the first %d matching containers are read", maxPolled))
-			break
+			if len(skipped) == 0 {
+				errs = append(errs, fmt.Sprintf("only the first %d matching containers are read", maxPolled))
+			}
+			skipped[c.Name] = true
+			continue
 		}
 		keep[c.Name] = true
 		polled++
 		logs, err := a.p.ContainerLogs(c.Name, logLines)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", c.Name, err))
+			failed[c.Name] = true
 			continue
 		}
 		a.send(a.engine.Observe(c.Name, logs, now))
@@ -180,7 +187,14 @@ func (a *app) pollOnce(now time.Time) {
 			a.p.Logf("warn", "publish: %v", err)
 		}
 	}
+	a.setReads(failed, skipped)
 	a.setPoll(now, polled, errs, counts)
+}
+
+func (a *app) setReads(failed, skipped map[string]bool) {
+	a.mu.Lock()
+	a.failed, a.skipped = failed, skipped
+	a.mu.Unlock()
 }
 
 func (a *app) setRunning(conts []protocol.ContainerView, ok bool) {
@@ -214,11 +228,13 @@ type view struct {
 	notes    []string
 	running  []string
 	listed   bool
+	failed   map[string]bool
+	skipped  map[string]bool
 }
 
 func (a *app) snapshot() view {
 	a.mu.Lock()
-	v := view{rules: append([]Rule(nil), a.rules...), counts: map[string]int{}, polled: a.polled, lastPoll: a.lastPoll, running: a.running, listed: a.listed}
+	v := view{rules: append([]Rule(nil), a.rules...), counts: map[string]int{}, polled: a.polled, lastPoll: a.lastPoll, running: a.running, listed: a.listed, failed: a.failed, skipped: a.skipped}
 	for k, n := range a.lastCount {
 		v.counts[k] = n
 	}

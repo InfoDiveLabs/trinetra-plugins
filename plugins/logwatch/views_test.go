@@ -59,6 +59,9 @@ func TestRulesTable(t *testing.T) {
 		t.Errorf("pattern col = %+v", p)
 	}
 	one, pat, gone, quiet := tb.Cells[0], tb.Cells[1], tb.Cells[2], tb.Cells[3]
+	if pat[2].Text != "quiet" || pat[2].Tone != "ok" {
+		t.Errorf("pattern rule state = %+v", pat[2])
+	}
 	if one[1].Href != pluginsdk.RefCore("container", "name", "web") || one[1].Text != "web" {
 		t.Errorf("single container cell = %+v", one[1])
 	}
@@ -78,7 +81,7 @@ func TestRulesTable(t *testing.T) {
 		t.Errorf("quiet state = %+v", quiet[2])
 	}
 	for _, row := range tb.Cells {
-		if strings.Contains(row[2].Text, "web") && row[2].Text != "" {
+		if strings.Contains(row[2].Text, "web") {
 			t.Errorf("state text %q has a container name", row[2].Text)
 		}
 	}
@@ -128,6 +131,9 @@ func TestFailureIsNotAllClear(t *testing.T) {
 	st := tableOf(t, ws).Cells[0][2]
 	if st.Text == "quiet" || st.Tone == "ok" || st.Text == "no matching container" {
 		t.Errorf("state after failed listing = %+v", st)
+	}
+	if c := tableOf(t, ws).Cells[0][3]; !c.Empty {
+		t.Errorf("matches after failed listing = %+v", c)
 	}
 	v = baseView(mkRule("one", "web"))
 	v.lastPoll = time.Time{}
@@ -183,5 +189,40 @@ func TestMaxRulesAllFiring(t *testing.T) {
 		if len(row) != len(tb.Cols) {
 			t.Fatal("ragged row")
 		}
+	}
+}
+
+func TestListingFailureDropsStaleCount(t *testing.T) {
+	v := baseView(mkRule("one", "web"))
+	v.counts = map[string]int{"one": 7}
+	v.listed = false
+	v.notes = []string{"list containers: boom"}
+	if c := tableOf(t, mustPage(v)).Cells[0]; !c[3].Empty {
+		t.Errorf("stale count shown: %+v", c[3])
+	}
+}
+
+func TestReadFailureIsNotQuiet(t *testing.T) {
+	v := baseView(mkRule("one", "web"), mkRule("two", "w*"), mkRule("other", "db"))
+	v.failed = map[string]bool{"web": true}
+	v.notes = []string{"web: boom"}
+	cells := tableOf(t, mustPage(v)).Cells
+	for _, i := range []int{0, 1} {
+		st := cells[i][2]
+		if st.Text != "read failed" || st.Tone != "warn" || !st.Badge || !cells[i][3].Empty {
+			t.Errorf("rule %d: state %+v matches %+v", i, st, cells[i][3])
+		}
+	}
+	if cells[2][2].Text != "quiet" || cells[2][3].Empty {
+		t.Errorf("unrelated rule: %+v %+v", cells[2][2], cells[2][3])
+	}
+}
+
+func TestSkippedContainersNotChecked(t *testing.T) {
+	v := baseView(mkRule("one", "web"))
+	v.skipped = map[string]bool{"web": true}
+	c := tableOf(t, mustPage(v)).Cells[0]
+	if c[2].Text != "not checked" || c[2].Tone != "muted" || !c[3].Empty {
+		t.Errorf("skipped rule: %+v %+v", c[2], c[3])
 	}
 }
