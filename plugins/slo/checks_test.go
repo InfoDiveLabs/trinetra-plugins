@@ -273,3 +273,23 @@ func TestSLOChooseProviderStatus(t *testing.T) {
 			strings.Contains(h.Status().Message, "Choose which plugin provides checks under Integrations → SLO.")
 	})
 }
+
+func TestWaitMessage(t *testing.T) {
+	wrap := func(reason string) error {
+		return fmt.Errorf("%w: %s", pluginsdk.ErrUnavailable, reason)
+	}
+	for _, c := range []struct{ reason, want string }{
+		{"checks@1 is not available: choose a provider", "Choose which plugin provides checks under Integrations → SLO."},
+		{"provider uptime is disabled", "Enable uptime under Integrations to track this objective."},
+		{"provider implements checks@1.0, method needs 1.2", "Update the checks provider to track this objective."},
+		{"checks@1 is not available: no provider installed", "Install a checks provider such as Uptime to track this objective."},
+		{"something else entirely", "Checks are unavailable. Open Integrations → SLO to see why."},
+	} {
+		if got := waitMessage(wrap(c.reason)); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.reason, got, c.want)
+		}
+		if c.want != waitInstall && strings.Contains(waitMessage(wrap(c.reason)), "Install") {
+			t.Errorf("%q must not say install", c.reason)
+		}
+	}
+}

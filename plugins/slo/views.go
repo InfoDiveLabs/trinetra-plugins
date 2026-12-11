@@ -91,10 +91,10 @@ func stateText(s ObjState) string {
 	switch {
 	case s.Err != "":
 		return "error"
-	case s.Waiting && s.Choose:
-		return waitChoose
+	case s.Waiting && s.Wait != "":
+		return s.Wait
 	case s.Waiting:
-		return waitInstall
+		return waitUnknown
 	case !s.Checked:
 		return "waiting for first run"
 	case !s.Verdict.HasBudget && s.Checks:

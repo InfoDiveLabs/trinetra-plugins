@@ -21,8 +21,8 @@ func TestObjectivesTable(t *testing.T) {
 	st := map[string]ObjState{
 		"web":  okState(99.9, 60),
 		"burn": {Checked: true, Fast: true, Verdict: Verdict{HasBudget: true, GoodPct: 97, Remaining: 20}},
-		"wait": {Waiting: true},
-		"pick": {Waiting: true, Choose: true},
+		"wait": {Waiting: true, Wait: waitInstall},
+		"pick": {Waiting: true, Wait: waitChoose},
 		"cold": {Checked: true, Checks: true},
 		"over": okState(100, 250),
 		"zero": okState(0, -50),

@@ -36,7 +36,7 @@ type objState struct {
 	err     string
 	checked bool
 	waiting bool
-	choose  bool
+	wait    string
 	chunk   time.Duration
 	short   bool
 	fast    bool
@@ -268,8 +268,8 @@ func (a *app) evaluate() {
 		a.mu.Lock()
 		s.checked = true
 		s.waiting = o.Check != "" && errors.Is(err, pluginsdk.ErrUnavailable)
-		s.choose = s.waiting && strings.HasSuffix(err.Error(), reasonChoose)
 		if s.waiting {
+			s.wait = waitMessage(err)
 			s.err, s.short, s.verdict = "", false, Verdict{}
 			a.mu.Unlock()
 			a.p.Logf("info", "waiting for checks: %v", err)
@@ -364,7 +364,7 @@ type ObjState struct {
 	Err     string
 	Checked bool
 	Waiting bool
-	Choose  bool
+	Wait    string
 	Checks  bool
 	Short   bool
 	Fast    bool
@@ -380,7 +380,7 @@ func (a *app) snapshot() ([]Objective, map[string]ObjState, []string) {
 		uses[o.Name] = o.Check != ""
 	}
 	for n, s := range a.st {
-		st[n] = ObjState{Verdict: s.verdict, Err: s.err, Checked: s.checked, Waiting: s.waiting, Choose: s.choose, Checks: uses[n], Short: s.short, Fast: s.fast, Slow: s.slow}
+		st[n] = ObjState{Verdict: s.verdict, Err: s.err, Checked: s.checked, Waiting: s.waiting, Wait: s.wait, Checks: uses[n], Short: s.short, Fast: s.fast, Slow: s.slow}
 	}
 	return append([]Objective(nil), a.objs...), st, append([]string(nil), a.errs...)
 }
@@ -389,14 +389,17 @@ func (a *app) reportStatus() {
 	objs, st, errs := a.snapshot()
 	state, msg := "ok", fmt.Sprintf("%d objectives", len(objs))
 	var problems []string
-	var noData, failed, install, choose, short []string
+	var noData, failed, short []string
+	waiting := map[string][]string{}
+	var waitOrder []string
 	for _, o := range objs {
 		s := st[o.Name]
 		switch {
-		case s.Waiting && s.Choose:
-			choose = append(choose, o.Name)
 		case s.Waiting:
-			install = append(install, o.Name)
+			if _, ok := waiting[s.Wait]; !ok {
+				waitOrder = append(waitOrder, s.Wait)
+			}
+			waiting[s.Wait] = append(waiting[s.Wait], o.Name)
 		case s.Err != "":
 			failed = append(failed, o.Name)
 		case s.Checked && !s.Verdict.HasBudget:
@@ -408,11 +411,8 @@ func (a *app) reportStatus() {
 	if len(failed) > 0 {
 		problems = append(problems, "series read failed for "+strings.Join(failed, ", "))
 	}
-	if len(install) > 0 {
-		problems = append(problems, waitInstall+" ("+strings.Join(install, ", ")+")")
-	}
-	if len(choose) > 0 {
-		problems = append(problems, waitChoose+" ("+strings.Join(choose, ", ")+")")
+	for _, w := range waitOrder {
+		problems = append(problems, w+" ("+strings.Join(waiting[w], ", ")+")")
 	}
 	if len(noData) > 0 {
 		problems = append(problems, "no data yet for "+strings.Join(noData, ", "))
