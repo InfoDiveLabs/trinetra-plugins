@@ -139,13 +139,10 @@ func TestOneRefusedDraftLeavesPageIntact(t *testing.T) {
 	bad.Message = "unexpected payload " + strings.Repeat("x", 60)
 	var page []protocol.Widget
 	for _, d := range []protocol.ErrorDetail{realDetail(), bad, realDetail()} {
-		w, ok := linkRow(d.Component, d.Message[:20], d.ErrID,
+		w := linkRow(d.Component, d.Message[:20], d.ErrID,
 			protocol.Link{Label: "Draft Trinetra bug", URL: trinetraDraft(d, testEnv, "web-1", nil)},
 			protocol.Link{Label: "Draft issue in acme/infra", URL: ownErrorDraft("acme/infra", d, testEnv, "web-1", nil)},
 			protocol.Link{Label: "Search existing", URL: searchURL(d.ErrID)})
-		if !ok {
-			t.Fatalf("row %s dropped", d.ErrID)
-		}
 		page = append(page, w)
 	}
 	for i, w := range page {
@@ -173,10 +170,10 @@ func TestOneRefusedDraftLeavesPageIntact(t *testing.T) {
 
 func TestRefusedNoteNamesTheDroppedLink(t *testing.T) {
 	refused := "https://github.com/acme/infra/issues/new?body=" + strings.Repeat("a", 60)
-	w, ok := linkRow("web", "boom", "0a1b2c3d4e5f",
+	w := linkRow("web", "boom", "0a1b2c3d4e5f",
 		protocol.Link{Label: "Draft Trinetra bug", URL: "https://github.com/InfoDiveLabs/trinetra/issues/new?body=ok"},
 		protocol.Link{Label: "Draft issue in acme/infra", URL: refused})
-	if !ok || len(w.Link.Links) != 1 {
+	if w.Link == nil || len(w.Link.Links) != 1 {
 		t.Fatalf("widget %+v", w)
 	}
 	if strings.Contains(w.Link.Text, "Trinetra bug") || !strings.Contains(w.Link.Text, "Not available for this error: Draft issue in acme/infra.") {
@@ -185,17 +182,75 @@ func TestRefusedNoteNamesTheDroppedLink(t *testing.T) {
 }
 
 func TestEmptyDraftAddsNoNote(t *testing.T) {
-	w, ok := linkRow("web", "boom", "0a1b2c3d4e5f",
+	w := linkRow("web", "boom", "0a1b2c3d4e5f",
 		protocol.Link{Label: "Draft Trinetra bug", URL: ""},
 		protocol.Link{Label: "Search existing", URL: searchURL("0a1b2c3d4e5f")})
-	if !ok || len(w.Link.Links) != 1 || w.Link.Text != "boom" {
-		t.Errorf("widget %+v %v", w, ok)
+	if w.Link == nil || len(w.Link.Links) != 1 || w.Link.Text != "boom" {
+		t.Errorf("widget %+v", w)
 	}
 }
 
-func TestRowWithNoSafeLinkIsDropped(t *testing.T) {
-	if w, ok := linkRow("web", "boom", "../x", protocol.Link{Label: "Draft Trinetra bug", URL: "https://github.com/x/y/issues/new?body=" + strings.Repeat("a", 40)}); ok {
+func TestRowWithNoSafeLinkIsText(t *testing.T) {
+	w := linkRow("web", "boom", "0a1b2c3d4e5f", protocol.Link{Label: "Draft Trinetra bug", URL: "https://github.com/x/y/issues/new?body=" + strings.Repeat("a", 40)})
+	want := "boom\nNot available for this error: Draft Trinetra bug. Run trinetra errors show 0a1b2c3d4e5f on the host for the details."
+	if w.Kind != protocol.WidgetText || w.Title != "web" || w.Text.Text != want || w.Text.Format != "plain" {
 		t.Errorf("widget %+v", w)
+	}
+	w = linkRow("Alert · k", "cpu · warning · active", "", protocol.Link{Label: "Draft issue in acme/infra", URL: "https://github.com/x/y/issues/new?body=" + strings.Repeat("a", 40)})
+	if w.Kind != protocol.WidgetText || w.Text.Text != "cpu · warning · active\nNot available for this alert: Draft issue in acme/infra." {
+		t.Errorf("widget %+v", w)
+	}
+}
+
+const containerID = "75fb5c07d2a94e1b8c3f6a0e9d4b7c21f5e8a3d6b9c2e7f0a4d1b8e5c2f9a6d3"
+
+func TestShortHex(t *testing.T) {
+	for in, want := range map[string]string{
+		"docker:" + containerID:               "docker:75fb5c07d2a9…",
+		strings.ToUpper(containerID) + " end": "75FB5C07D2A9… end",
+		strings.Repeat("a", 31):               strings.Repeat("a", 31),
+		strings.Repeat("f", 32):               "ffffffffffff…",
+		"0a1b2c3d4e5f web-1":                  "0a1b2c3d4e5f web-1",
+	} {
+		if got := shortHex(in); got != want {
+			t.Errorf("shortHex(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAlertWithContainerIDPassesHostCheck(t *testing.T) {
+	a := protocol.AlertRecord{Key: "docker:" + containerID, Severity: "critical", Kind: "docker", Source: "core", Time: 1765450000,
+		Title: "Container shop-web-1 (" + containerID + ") restarting on web-1", DeliveredTo: []string{"ntfy"}}
+	if hostLinkOK(issueURL("acme/infra", a.Title, a.Key, nil)) == nil {
+		t.Fatal("full container id passes the host check; the case is not exercised")
+	}
+	raw := alertDraft("acme/infra", a, "web-1", nil)
+	if err := hostLinkOK(raw); err != nil {
+		t.Fatalf("host refuses: %v", err)
+	}
+	p := parseDraft(t, raw)
+	if strings.Contains(p.body+p.title, containerID[:13]) || !strings.Contains(p.body, "alert: docker:75fb5c07d2a9…") || !strings.Contains(p.title, "shop-web-1 (75fb5c07d2a9…) restarting on web-1") {
+		t.Errorf("title %q body %q", p.title, p.body)
+	}
+}
+
+func TestOwnErrorDraftShortensHexOnly(t *testing.T) {
+	d := realDetail()
+	d.Message = "container " + containerID + " exited on web-1"
+	d.Stack = "goroutine 1 [running]:\nmain.run(" + containerID + ")\n\t/src/main.go:10 +0x1f\n"
+	d.Occurrences[0].Fields["container_id"] = containerID
+	raw := ownErrorDraft("acme/infra", d, testEnv, "web-1", nil)
+	if err := hostLinkOK(raw); err != nil {
+		t.Fatalf("host refuses: %v", err)
+	}
+	p := parseDraft(t, raw)
+	if strings.Contains(p.body+p.title, containerID[:13]) {
+		t.Errorf("full id kept: %q", p.body)
+	}
+	for _, want := range []string{"container 75fb5c07d2a9… exited on web-1", "main.run(75fb5c07d2a9…)", "container_id: 75fb5c07d2a9…", "host: web-1", "shop-web-1"} {
+		if !strings.Contains(p.body, want) {
+			t.Errorf("body lacks %q", want)
+		}
 	}
 }
 

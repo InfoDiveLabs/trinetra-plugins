@@ -60,7 +60,7 @@ Names Trinetra knows (the error's hosts, this node and the names in its fields) 
 
 Redaction is best effort. It cannot know every name on your host: read the whole draft before you submit it, and edit out anything you would not publish.
 
-The draft for your own repository is not redacted: it has the host names, the full stack and every field as Trinetra recorded them. An alert draft has the key, severity, kind, source, time, acknowledgement, where it was delivered and the host.
+The draft for your own repository is not redacted: it has the host names, the full stack and every field as Trinetra recorded them, except that a run of 32 or more hex characters, such as a container ID, is shortened to its first 12 followed by `…`. An alert draft has the key, severity, kind, source, time, acknowledgement, where it was delivered and the host.
 
 ## Limits
 

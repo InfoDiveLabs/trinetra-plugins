@@ -59,9 +59,6 @@ func page(ctx context.Context, p *pluginsdk.Plugin) ([]protocol.Widget, error) {
 		if c.unread > 0 {
 			head += fmt.Sprintf(" %d could not be read.", c.unread)
 		}
-		if c.noDraft > 0 {
-			head += fmt.Sprintf(" %d had no safe draft.", c.noDraft)
-		}
 		if c.late > 0 {
 			head += fmt.Sprintf(" %d groups not drafted in time.", c.late)
 		}
@@ -94,7 +91,7 @@ func deadline(ctx context.Context, start time.Time) time.Time {
 	return d
 }
 
-type rowCounts struct{ unread, noDraft, late int }
+type rowCounts struct{ unread, late int }
 
 func buildRows(ctx context.Context, p *pluginsdk.Plugin, groups []protocol.ErrorGroup, env protocol.ErrorEnv, node string, s settings, deadline time.Time) ([]protocol.Widget, rowCounts) {
 	var rows []protocol.Widget
@@ -109,11 +106,7 @@ func buildRows(ctx context.Context, p *pluginsdk.Plugin, groups []protocol.Error
 			c.unread++
 			continue
 		}
-		if w := errorRow(d, env, node, s); w.Kind != "" {
-			rows = append(rows, w)
-		} else {
-			c.noDraft++
-		}
+		rows = append(rows, errorRow(d, env, node, s))
 	}
 	return rows, c
 }
@@ -136,9 +129,7 @@ func alertWidgets(p *pluginsdk.Plugin, node string, s settings) ([]protocol.Widg
 				continue
 			}
 			seen[a.Key] = true
-			if w := alertRow(a, isActive, node, s); w.Kind != "" {
-				rows = append(rows, w)
-			}
+			rows = append(rows, alertRow(a, isActive, node, s))
 		}
 	}
 	add(active, true)
@@ -162,11 +153,7 @@ func errorRow(d protocol.ErrorDetail, env protocol.ErrorEnv, node string, s sett
 		links = append(links, protocol.Link{Label: label("Draft issue in " + s.ownRepo), URL: ownErrorDraft(s.ownRepo, d, env, node, s.labelsOwn)})
 	}
 	links = append(links, protocol.Link{Label: "Search existing", URL: searchURL(searchID(d, newestOccurrence(d)))})
-	w, ok := linkRow(title(oneLine(d.Component)+sep+oneLine(d.ErrID)), cutBytes(strings.Join(parts, sep), protocol.MaxWidgetString), d.ErrID, links...)
-	if !ok {
-		return protocol.Widget{}
-	}
-	return w
+	return linkRow(title(oneLine(d.Component)+sep+oneLine(d.ErrID)), cutBytes(strings.Join(parts, sep), protocol.MaxWidgetString), d.ErrID, links...)
 }
 
 func alertRow(a protocol.AlertRecord, active bool, node string, s settings) protocol.Widget {
@@ -177,11 +164,7 @@ func alertRow(a protocol.AlertRecord, active bool, node string, s settings) prot
 	}
 	text := cutBytes(oneLine(strings.Join([]string{name, a.Severity, state}, sep)), protocol.MaxWidgetString)
 	link := protocol.Link{Label: label("Draft issue in " + s.ownRepo), URL: alertDraft(s.ownRepo, a, node, s.labelsOwn)}
-	w, ok := linkRow(title("Alert"+sep+oneLine(a.Key)), text, "", link)
-	if !ok {
-		return protocol.Widget{}
-	}
-	return w
+	return linkRow(title("Alert"+sep+oneLine(a.Key)), text, "", link)
 }
 
 func when(t int64) string {

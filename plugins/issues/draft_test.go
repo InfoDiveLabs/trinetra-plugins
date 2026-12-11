@@ -455,14 +455,14 @@ func TestBudgetCutsStackBeforeFields(t *testing.T) {
 }
 
 func TestBudgetCutsFieldsLongestFirst(t *testing.T) {
-	fields := map[string]string{"a": strings.Repeat("a", 4000), "b": strings.Repeat("b", 2500), "c": strings.Repeat("c", 1200), "d": "small"}
+	fields := map[string]string{"a": strings.Repeat("q", 4000), "b": strings.Repeat("r", 2500), "c": strings.Repeat("s", 1200), "d": "small"}
 	d := protocol.ErrorDetail{
 		ErrorGroup:  protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Message: "boom", Count: 1},
 		Occurrences: []protocol.ErrorOccurrence{{Time: 1, Host: "h", Fields: fields}},
 	}
 	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, "n", nil))
 	f := section(p.body, "Fields")
-	if strings.Contains(f, "a: a") || !strings.Contains(f, "b: bbb") || !strings.Contains(f, "c: ccc") || !strings.Contains(f, "d: small") {
+	if strings.Contains(f, "a: q") || !strings.Contains(f, "b: rrr") || !strings.Contains(f, "c: sss") || !strings.Contains(f, "d: small") {
 		t.Errorf("fields:\n%.200s", f)
 	}
 	if !strings.HasSuffix(f, "(truncated)") {
@@ -556,7 +556,7 @@ func TestAlertDraft(t *testing.T) {
 	if p.title != "[alert] Disk /var above 90%" || p.hasLabels {
 		t.Errorf("title %q labels %v", p.title, p.hasLabels)
 	}
-	want := "- key: disk:/var\n- severity: critical\n- kind: disk\n- source: core\n- time: 2025-12-11T10:46:40Z\n- acknowledged: yes\n- delivered to: ntfy, email\n- host: web-1\n"
+	want := "- alert: disk:/var\n- severity: critical\n- kind: disk\n- source: core\n- time: 2025-12-11T10:46:40Z\n- acknowledged: yes\n- delivered to: ntfy, email\n- host: web-1\n"
 	if p.body != want {
 		t.Errorf("body:\n%s", p.body)
 	}

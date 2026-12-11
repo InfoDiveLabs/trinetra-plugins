@@ -24,7 +24,51 @@ const (
 	minListRunes  = 40
 )
 
-var errIDRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
+var (
+	errIDRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
+)
+
+func shortHex(s string) string {
+	var b strings.Builder
+	last, run := 0, 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) && isHexByte(s[i]) {
+			run++
+			continue
+		}
+		if run >= 32 {
+			if b.Len() == 0 {
+				b.Grow(len(s))
+			}
+			b.WriteString(s[last : i-run+12])
+			b.WriteString("…")
+			last = i
+		}
+		run = 0
+	}
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+func isHexByte(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
+func shortDetail(d protocol.ErrorDetail) protocol.ErrorDetail {
+	d.Message, d.Stack, d.Component = shortHex(d.Message), shortHex(d.Stack), shortHex(d.Component)
+	d.Hosts = slices.Clone(d.Hosts)
+	for i := range d.Hosts {
+		d.Hosts[i] = shortHex(d.Hosts[i])
+	}
+	d.Occurrences = slices.Clone(d.Occurrences)
+	for i := range d.Occurrences {
+		d.Occurrences[i].Host = shortHex(d.Occurrences[i].Host)
+	}
+	return d
+}
 
 type kv struct{ k, v string }
 
@@ -99,6 +143,7 @@ func ownErrorDraft(repo string, d protocol.ErrorDetail, env protocol.ErrorEnv, n
 	if !validRepo(repo) {
 		return ""
 	}
+	d = shortDetail(d)
 	newest := newestOccurrence(d)
 	dr := &draft{repo: repo, labels: labels, msg: d.Message, hasStack: d.Stack != ""}
 	if dr.hasStack {
@@ -106,8 +151,7 @@ func ownErrorDraft(repo string, d protocol.ErrorDetail, env protocol.ErrorEnv, n
 	}
 	dr.title = errorTitle(d.Component, d.Message)
 	dr.head = []string{searchLine(d, newest)}
-	same := func(s string) string { return s }
-	dr.list = errorList(d, env, d.Component, same)
+	dr.list = errorList(d, env, d.Component, shortHex)
 	var hosts []string
 	for _, h := range append(slices.Clone(d.Hosts), occurrenceHosts(d)...) {
 		if h != "" && !slices.Contains(hosts, h) {
@@ -118,7 +162,7 @@ func ownErrorDraft(repo string, d protocol.ErrorDetail, env protocol.ErrorEnv, n
 		dr.list = append(dr.list, "host: "+strings.Join(hosts, ", "))
 	}
 	for _, k := range sortedKeys(newest.Fields) {
-		dr.fields = append(dr.fields, kv{k, newest.Fields[k]})
+		dr.fields = append(dr.fields, kv{shortHex(k), shortHex(newest.Fields[k])})
 	}
 	return dr.fit()
 }
@@ -127,6 +171,7 @@ func alertDraft(repo string, a protocol.AlertRecord, node string, labels []strin
 	if !validRepo(repo) {
 		return ""
 	}
+	a.Key, a.Title, a.Kind, a.Source, a.Severity, node = shortHex(a.Key), shortHex(a.Title), shortHex(a.Kind), shortHex(a.Source), shortHex(a.Severity), shortHex(node)
 	t := a.Title
 	if t == "" {
 		t = a.Key
@@ -140,7 +185,7 @@ func alertDraft(repo string, a protocol.AlertRecord, node string, labels []strin
 	if len(a.DeliveredTo) > 0 {
 		delivered = strings.Join(a.DeliveredTo, ", ")
 	}
-	list := []string{"key: " + a.Key, "severity: " + a.Severity, "kind: " + a.Kind, "source: " + a.Source,
+	list := []string{"alert: " + a.Key, "severity: " + a.Severity, "kind: " + a.Kind, "source: " + a.Source,
 		"time: " + rfc3339(a.Time), "acknowledged: " + acked, "delivered to: " + delivered, "host: " + node}
 	for _, limit := range []int{maxListRunes, minListRunes} {
 		var b strings.Builder

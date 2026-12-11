@@ -35,7 +35,7 @@ func longRun(s string) bool {
 	}
 	return false
 }
-func linkRow(title, text, errID string, links ...protocol.Link) (protocol.Widget, bool) {
+func linkRow(title, text, errID string, links ...protocol.Link) protocol.Widget {
 	var kept []protocol.Link
 	var dropped []string
 	for _, l := range links {
@@ -45,15 +45,18 @@ func linkRow(title, text, errID string, links ...protocol.Link) (protocol.Widget
 			dropped = append(dropped, l.Label)
 		}
 	}
-	if len(kept) == 0 {
-		return protocol.Widget{}, false
-	}
 	if len(dropped) > 0 {
-		note := "Not available for this error: " + strings.Join(dropped, ", ") + "."
+		note := "Not available for this alert: " + strings.Join(dropped, ", ") + "."
+		if errID != "" {
+			note = "Not available for this error: " + strings.Join(dropped, ", ") + "."
+		}
 		if errIDRe.MatchString(errID) {
 			note += " Run trinetra errors show " + errID + " on the host for the details."
 		}
 		text = strings.TrimSpace(cutBytes(text, protocol.MaxWidgetString-len(note)-1) + "\n" + note)
 	}
-	return pluginsdk.Link(title, text, kept[:min(len(kept), protocol.MaxLinksPerWidget)]...), true
+	if len(kept) == 0 {
+		return pluginsdk.Text(title, text)
+	}
+	return pluginsdk.Link(title, text, kept[:min(len(kept), protocol.MaxLinksPerWidget)]...)
 }

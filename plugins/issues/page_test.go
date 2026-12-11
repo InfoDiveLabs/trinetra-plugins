@@ -448,11 +448,37 @@ func TestLongRepoLabelEndsWithEllipsis(t *testing.T) {
 	}
 }
 
-func TestRowWithoutSafeDraftIsNotRendered(t *testing.T) {
+func TestRowWithoutSafeDraftStaysAsText(t *testing.T) {
 	d := realDetail()
 	d.ErrID = "not-hex"
 	d.Message = "payload " + strings.Repeat("x", 60)
-	if w := errorRow(d, testEnv, "web-1", settings{ownRepo: "acme/infra"}); w.Kind != "" {
+	w := errorRow(d, testEnv, "web-1", settings{ownRepo: "acme/infra"})
+	if w.Kind != protocol.WidgetText || w.Title != "plugin:containers · not-hex" || !strings.HasPrefix(w.Text.Text, "payload xxx") ||
+		!strings.Contains(w.Text.Text, "Not available for this error: Draft Trinetra bug, Draft issue in acme/infra.") {
+		t.Errorf("widget %+v", w)
+	}
+}
+
+func TestAlertRowWithRefusedLinkKeepsTitle(t *testing.T) {
+	key := "k" + strings.Repeat("x", 60)
+	_, res := startPage(t, map[string]any{"own_repo": "acme/infra"}, func(h *pluginsdktest.FakeHost) {
+		h.SetActiveAlerts([]protocol.AlertRecord{{Key: key, Severity: "critical", Kind: "docker", Time: testNow - 30}})
+	})
+	if len(res.Widgets) != 2 {
+		t.Fatalf("%d widgets", len(res.Widgets))
+	}
+	w := res.Widgets[1]
+	if w.Kind != protocol.WidgetText || w.Title != "Alert · "+key ||
+		w.Text.Text != "docker · critical · active\nNot available for this alert: Draft issue in acme/infra." {
+		t.Errorf("widget %+v", w)
+	}
+}
+
+func TestContainerAlertRowKeepsItsLink(t *testing.T) {
+	_, res := startPage(t, map[string]any{"own_repo": "acme/infra"}, func(h *pluginsdktest.FakeHost) {
+		h.SetActiveAlerts([]protocol.AlertRecord{{Key: "docker:" + containerID, Severity: "critical", Kind: "docker", Time: testNow - 30}})
+	})
+	if w := res.Widgets[1]; w.Link == nil || hostLinkOK(w.Link.Links[0].URL) != nil {
 		t.Errorf("widget %+v", w)
 	}
 }
