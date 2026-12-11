@@ -155,7 +155,7 @@ func meter(p float64) protocol.Cell {
 	case p >= warnFullPct:
 		t = "warn"
 	}
-	return pluginsdk.MeterCell(pctText(p), p/100, t)
+	return pluginsdk.MeterCell(pctText(p), min(max(p/100, 0), 1), t)
 }
 
 func nodeTable(ns []Node) pluginsdk.Widget {
@@ -203,7 +203,7 @@ func guestTable(gs []Guest) pluginsdk.Widget {
 		case "":
 			state = pluginsdk.EmptyCell()
 		}
-		row := []protocol.Cell{pluginsdk.TextCell(g.VMID), emptyOr(g.Name), emptyOr(g.Type), emptyOr(g.Node), state, pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.EmptyCell()}
+		row := []protocol.Cell{pluginsdk.TextCell(g.VMID), pluginsdk.TextCell(label(g)), emptyOr(g.Type), emptyOr(g.Node), state, pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.EmptyCell()}
 		if g.Status == "running" {
 			row[5], row[6], row[7] = pluginsdk.TextCell(pctText(g.CPUPct)), pluginsdk.TextCell(pctText(g.MemPct)), emptyOr(uptimeText(g.Uptime))
 		}
@@ -366,7 +366,7 @@ func (v *view) maxAge() time.Duration {
 	return v.MaxAge
 }
 
-// pageWidgets renders the nav page and its state: unconfigured shows the host's own prompt.
+// pageWidgets renders the nav page (at most 9 widgets) and its state: unconfigured shows the host's own prompt.
 func pageWidgets(v *view) ([]pluginsdk.Widget, string) {
 	if !configured(v) {
 		if v != nil && len(v.Problems) > 0 {
@@ -404,9 +404,6 @@ func pageWidgets(v *view) ([]pluginsdk.Widget, string) {
 		}
 	}
 	out = append(out, backupWidgets(v)...)
-	if len(out) > protocol.MaxWidgetsPerSlot {
-		out = out[:protocol.MaxWidgetsPerSlot]
-	}
 	return out, ""
 }
 

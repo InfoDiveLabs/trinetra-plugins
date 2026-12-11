@@ -63,3 +63,34 @@ func TestSectionWidgetsBounded(t *testing.T) {
 		t.Fatalf("%d widgets", n)
 	}
 }
+
+func TestMeterClamped(t *testing.T) {
+	v := View{GPUs: []GPU{{ID: "0", Util: fp(104), MemUsedMB: fp(1100), MemTotalMB: fp(1000)}, {ID: "1", Util: fp(-3), MemUsedMB: fp(5), MemTotalMB: fp(0)}}}
+	for _, w := range sectionWidgets(v, 85) {
+		if w.Table == nil {
+			continue
+		}
+		for _, row := range w.Table.Cells {
+			for _, c := range row {
+				if err := c.Valid(false); err != nil {
+					t.Fatalf("cell %+v: %v", c, err)
+				}
+			}
+		}
+		if m := w.Table.Cells[0][2].Meter; m == nil || *m != 1 {
+			t.Fatalf("util meter = %v", m)
+		}
+		if m := w.Table.Cells[1][2].Meter; m == nil || *m != 0 {
+			t.Fatalf("negative util meter = %v", m)
+		}
+	}
+}
+
+func TestNoGPUWithNotesShowsOnlyNotes(t *testing.T) {
+	v := View{Notes: []string{"nvidia-smi failed"}}
+	for _, ws := range [][]protocol.Widget{panelWidgets(v, 85), sectionWidgets(v, 85)} {
+		if len(ws) != 1 || ws[0].Variant != "compact" || ws[0].Title != "Notes" {
+			t.Fatalf("widgets = %+v", ws)
+		}
+	}
+}

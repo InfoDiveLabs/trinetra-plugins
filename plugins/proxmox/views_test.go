@@ -125,6 +125,8 @@ func TestStorageMeter(t *testing.T) {
 		{ID: "ok", Node: "n", Type: "dir", Status: "available", Active: true, Used: 62 << 30, Total: 100 << 30, UsedPct: 62},
 		{ID: "warn", Node: "n", Type: "dir", Status: "available", Active: true, UsedPct: 91},
 		{ID: "crit", Node: "n", Type: "dir", Status: "available", Active: true, UsedPct: 98},
+		{ID: "over", Node: "n", Type: "dir", Status: "available", Active: true, UsedPct: 104},
+		{ID: "zero", Node: "n", Type: "dir", Status: "available", Active: true, UsedPct: 0},
 		{ID: "off", Node: "n", Type: "dir", Status: "unavailable"},
 	}
 	w := storageTable(ss)
@@ -135,7 +137,7 @@ func TestStorageMeter(t *testing.T) {
 	for id, want := range map[string]struct {
 		text, tone string
 		v          float64
-	}{"ok": {"62%", "", 0.62}, "warn": {"91%", "warn", 0.91}, "crit": {"98%", "crit", 0.98}} {
+	}{"ok": {"62%", "", 0.62}, "warn": {"91%", "warn", 0.91}, "crit": {"98%", "crit", 0.98}, "over": {"104%", "crit", 1}, "zero": {"0.0%", "", 0}} {
 		c := cellRow(&w, id)[used]
 		if c.Meter == nil || *c.Meter != want.v || c.Text != want.text || c.Tone != want.tone {
 			t.Errorf("%s meter = %+v", id, c)
@@ -286,5 +288,12 @@ func TestFormatHelpers(t *testing.T) {
 	}
 	if got := ageText(50 * 3600); got != "2d 2h" {
 		t.Errorf("ageText = %q", got)
+	}
+}
+
+func TestUnnamedGuestShowsVMID(t *testing.T) {
+	w := guestTable([]Guest{{VMID: "300", Type: "qemu", Node: "n", Status: "stopped"}})
+	if c := w.Table.Cells[0][1]; c.Text != "300" || c.Empty {
+		t.Fatalf("name cell = %+v", c)
 	}
 }

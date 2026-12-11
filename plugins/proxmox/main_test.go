@@ -340,7 +340,7 @@ func TestLargeClusterIsCapped(t *testing.T) {
 	page, _ := pageWidgets(v)
 	for _, w := range page {
 		if w.Table != nil && (len(w.Table.Cells) > protocol.MaxTableRows || len(w.Table.Cols) > protocol.MaxTableColumns) {
-			t.Fatalf("table %q has %d rows, %d columns", w.Title, len(w.Table.Rows), len(w.Table.Columns))
+			t.Fatalf("table %q has %d rows, %d columns", w.Title, len(w.Table.Cells), len(w.Table.Cols))
 		}
 	}
 	if len(page) > protocol.MaxWidgetsPerSlot {

@@ -15,11 +15,13 @@ type View struct {
 	Notes []string
 }
 
+func clamp01(f float64) float64 { return min(max(f, 0), 1) }
+
 func utilCell(p *float64) protocol.Cell {
 	if p == nil {
 		return pluginsdk.EmptyCell()
 	}
-	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%%", *p), *p/100, "")
+	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%%", *p), clamp01(*p/100), "")
 }
 
 func memCell(g GPU) protocol.Cell {
@@ -27,7 +29,7 @@ func memCell(g GPU) protocol.Cell {
 	if !ok {
 		return pluginsdk.EmptyCell()
 	}
-	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%% (%.0f of %.0f MB)", p, *g.MemUsedMB, *g.MemTotalMB), p/100, "")
+	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%% (%.0f of %.0f MB)", p, *g.MemUsedMB, *g.MemTotalMB), clamp01(p/100), "")
 }
 
 func readingCell(p *float64, f, u, tone string) protocol.Cell {
