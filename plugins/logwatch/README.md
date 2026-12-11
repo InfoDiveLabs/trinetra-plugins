@@ -44,6 +44,10 @@ Problems in the setting are reported with the line and column, for example `line
 - `alerts.raise` is used once per rule and container: `rule.<name>.<container>`, with the last 5 matching lines in the body. It resolves when the rule has had no match in that container for `quiet` (default 10m), when the rule is edited or removed, or when the container is gone.
 - Series: `rule.<name>.matches`, the matching lines seen in the last poll, one per rule.
 
+## Page
+
+The Logwatch page lists each rule with its container (linked when it names one running container), a state badge (firing, quiet, no matching container or unknown), the matches in the last poll, the time of the last match for firing rules, and the pattern. When a rule fires, a link leads to the Alerts page. Problems with the setting or with reading logs show above the table. With no rules the page shows the not-set-up notice.
+
 ## Build
 
 ```

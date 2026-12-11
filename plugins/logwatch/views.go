@@ -1,48 +1,89 @@
 package main
 
 import (
-	"fmt"
+	"path"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
-const emptyHint = `No rules configured. Add lines in the plugin settings, for example: web-errors container=web* match="ERROR|panic" severity=critical`
+func isLiteral(glob string) bool { return !strings.ContainsAny(glob, `*?[\`) }
 
-func threshold(r Rule) string {
-	if r.Count > 1 {
-		return fmt.Sprintf("%d in %s", r.Count, r.Within)
+func globMatchesAny(glob string, names []string) bool {
+	for _, n := range names {
+		if ok, _ := path.Match(glob, n); ok {
+			return true
+		}
 	}
-	return "any match"
+	return false
 }
 
-// RulesPage renders the nav page: problems, firing alerts and one row per rule.
-func RulesPage(v view) []pluginsdk.Widget {
+func containerCell(r Rule, v view) protocol.Cell {
+	if isLiteral(r.Container) && v.listed && globMatchesAny(r.Container, v.running) {
+		return pluginsdk.LinkCell(r.Container, pluginsdk.RefCore("container", "name", r.Container))
+	}
+	return pluginsdk.TextCell(r.Container)
+}
+
+func stateCell(r Rule, v view, firing bool) protocol.Cell {
+	switch {
+	case firing:
+		return pluginsdk.BadgeCell("firing", "crit")
+	case !v.listed:
+		return pluginsdk.BadgeCell("unknown", "muted")
+	case !globMatchesAny(r.Container, v.running):
+		return pluginsdk.BadgeCell("no matching container", "muted")
+	}
+	return pluginsdk.BadgeCell("quiet", "ok")
+}
+
+// RulesPage renders the nav page and its slot state: one table row per rule.
+func RulesPage(v view) ([]pluginsdk.Widget, string) {
 	var out []pluginsdk.Widget
 	if len(v.notes) > 0 {
-		out = append(out, pluginsdk.Text("Problems", strings.Join(v.notes, "\n")))
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Problems", strings.Join(v.notes, "\n"))))
 	}
 	if len(v.rules) == 0 {
-		return append(out, pluginsdk.Text("Logwatch", emptyHint))
-	}
-	firing := map[string][]string{}
-	var items []pluginsdk.StatusItem
-	for _, a := range v.actives {
-		firing[a.Rule] = append(firing[a.Rule], a.Container)
-		items = append(items, pluginsdk.StatusItem{Name: a.Rule + " in " + a.Container, State: "down",
-			Detail: "last match " + a.Last.UTC().Format("15:04:05 UTC")})
-	}
-	if len(items) == 0 {
-		items = []pluginsdk.StatusItem{{Name: "No rule is firing", State: "up"}}
-	}
-	out = append(out, pluginsdk.Status("Firing", items...))
-	rows := make([][]string, 0, len(v.rules))
-	for _, r := range v.rules {
-		state := "ok"
-		if c := firing[r.Name]; len(c) > 0 {
-			state = "firing: " + strings.Join(c, ", ")
+		if len(out) == 0 {
+			return nil, "unconfigured"
 		}
-		rows = append(rows, []string{r.Name, r.Container, r.MatchSrc, threshold(r), r.Severity, fmt.Sprint(v.counts[r.Name]), state})
+		return out, ""
 	}
-	return append(out, pluginsdk.Table("Rules", []string{"Rule", "Container", "Match", "Fires on", "Severity", "Matches last poll", "State"}, rows))
+	last := map[string]time.Time{}
+	for _, a := range v.actives {
+		if a.Last.After(last[a.Rule]) {
+			last[a.Rule] = a.Last
+		}
+	}
+	cols := []protocol.Column{
+		{Label: "Rule", Priority: "title"},
+		pluginsdk.Col("Container"),
+		pluginsdk.Col("State"),
+		{Label: "Matches", Align: "end"},
+		{Label: "Last match", Align: "end"},
+		{Label: "Pattern", Mono: true, Wrap: true, Priority: "low"},
+	}
+	cells := make([][]protocol.Cell, 0, len(v.rules))
+	for _, r := range v.rules {
+		_, firing := last[r.Name]
+		matches, lastCell := pluginsdk.EmptyCell(), pluginsdk.EmptyCell()
+		if !v.lastPoll.IsZero() {
+			matches = pluginsdk.TextCell(strconv.Itoa(v.counts[r.Name]))
+		}
+		if firing {
+			lastCell = pluginsdk.TextCell(last[r.Name].UTC().Format("15:04:05 UTC"))
+		}
+		cells = append(cells, []protocol.Cell{
+			pluginsdk.TextCell(r.Name), containerCell(r, v), stateCell(r, v, firing),
+			matches, lastCell, pluginsdk.TextCell(r.MatchSrc),
+		})
+	}
+	out = append(out, pluginsdk.TypedTable("Rules", cols, cells))
+	if len(last) > 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Link("See firing alerts", "", protocol.Link{Label: "Alerts", URL: pluginsdk.RefCore("alerts")})))
+	}
+	return out, ""
 }
