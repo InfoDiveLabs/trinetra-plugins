@@ -1,4 +1,4 @@
-// Copied verbatim from trinetra internal/errlog/redact.go at 50805fc (MaxStack renamed); the host runs it on every link URL.
+// Copied from trinetra internal/errlog/redact.go at 50805fc (MaxStack, RedactSecrets and SecretKey renamed); keep in step with the host.
 
 package main
 
@@ -45,8 +45,8 @@ var proseWords = []string{"wrong", "required", "expired", "invalid", "mismatch",
 
 type span struct{ a, b int }
 
-// RedactSecrets replaces credential-shaped substrings of s with [redacted].
-func RedactSecrets(s string) string {
+// hostRedactSecrets replaces credential-shaped substrings of s with [redacted].
+func hostRedactSecrets(s string) string {
 	if len(s) <= hostMaxStack {
 		return redactChunk(s)
 	}
@@ -436,11 +436,6 @@ func trimClosers(s string, a, e int) int {
 		e--
 	}
 	return e
-}
-
-// SecretKey reports whether a field or parameter named name holds a secret.
-func SecretKey(name string) bool {
-	return secretKey(strings.ToLower(name))
 }
 
 func secretKey(key string) bool {

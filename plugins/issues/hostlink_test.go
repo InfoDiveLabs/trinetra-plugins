@@ -1,55 +1,12 @@
 package main
 
 import (
-	"errors"
-	"net"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
-
-// hostLinkCheck mirrors linkURLHost in trinetra internal/web/plugin_sanitize.go at 50805fc, without the IDNA step.
-func hostLinkCheck(raw string) error {
-	if len(raw) > protocol.MaxLinkURL {
-		return errors.New("url too long")
-	}
-	if !strings.HasPrefix(raw, "https://") {
-		return errors.New("not https")
-	}
-	for i := 0; i < len(raw); i++ {
-		if c := raw[i]; c <= ' ' || c == 0x7f || c == '\\' {
-			return errors.New("space, backslash or control character")
-		}
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.Host == "" || u.Hostname() == "" || u.User != nil {
-		return errors.New("not an absolute https url")
-	}
-	if h := u.Hostname(); strings.Contains(h, ":") || net.ParseIP(h) != nil || len(h) > 253 {
-		return errors.New("bad host")
-	}
-	if got := RedactSecrets(raw); got != raw {
-		return errors.New("raw url carries a secret: " + firstDiff(raw, got))
-	}
-	dec, err := url.QueryUnescape(raw)
-	if err == nil {
-		if got := RedactSecrets(dec); got != dec {
-			return errors.New("decoded url carries a secret: " + firstDiff(dec, got))
-		}
-	}
-	return nil
-}
-
-func firstDiff(a, b string) string {
-	i := 0
-	for i < len(a) && i < len(b) && a[i] == b[i] {
-		i++
-	}
-	lo := max(0, i-60)
-	return "..." + a[lo:min(len(a), i+60)] + "..."
-}
 
 const realStack = `goroutine 214 [running]:
 runtime/debug.Stack()
@@ -90,7 +47,7 @@ func TestDraftsPassHostLinkCheck(t *testing.T) {
 			Time: 1765450000, Title: "Disk /var above 90% on web-1 for 15 minutes", DeliveredTo: []string{"ntfy"}}, "web-1", nil),
 	}
 	for name, raw := range cases {
-		if err := hostLinkCheck(raw); err != nil {
+		if err := hostLinkOK(raw); err != nil {
 			t.Errorf("%s: host refuses the link: %v", name, err)
 		}
 	}
@@ -98,7 +55,7 @@ func TestDraftsPassHostLinkCheck(t *testing.T) {
 
 func TestPlusForSpaceWouldTripHost(t *testing.T) {
 	raw := trinetraDraft(realDetail(), testEnv, "web-1", nil)
-	if err := hostLinkCheck(strings.ReplaceAll(raw, "%20", "+")); err == nil {
+	if err := hostLinkOK(strings.ReplaceAll(raw, "%20", "+")); err == nil {
 		t.Error("plus-encoded draft passes; %20 no longer needed")
 	}
 }
@@ -115,7 +72,7 @@ func TestHostRedactedDraftsPassHostLinkCheck(t *testing.T) {
 		"trinetra/field":   trinetraDraft(sig, testEnv, "web-1", nil),
 		"own/field":        ownErrorDraft("acme/infra", sig, testEnv, nil),
 	} {
-		if err := hostLinkCheck(raw); err != nil {
+		if err := hostLinkOK(raw); err != nil {
 			if strings.HasPrefix(name, "own/") {
 				t.Errorf("%s: %v", name, err)
 			}
@@ -128,10 +85,71 @@ func TestHostRedactedDraftsPassHostLinkCheck(t *testing.T) {
 }
 
 func TestHostLinkCheckIsLive(t *testing.T) {
-	if hostLinkCheck("https://github.com/acme/infra/issues/new?body="+url.QueryEscape("token "+ghToken)) == nil {
+	if hostLinkOK("https://github.com/acme/infra/issues/new?body="+url.QueryEscape("token "+ghToken)) == nil {
 		t.Error("copied validator passes a token")
 	}
-	if hostLinkCheck("https://github.com/acme/infra/issues/new?body=ok") != nil {
+	if hostLinkOK("https://github.com/acme/infra/issues/new?body=ok") != nil {
 		t.Error("copied validator refuses a plain url")
+	}
+}
+
+func TestOneRefusedDraftLeavesPageIntact(t *testing.T) {
+	bad := realDetail()
+	bad.ErrID = "0a1b2c3d4e5f"
+	bad.Message = "auth to registry failed: token=[redacted] for user deploy"
+	var page []protocol.Widget
+	for _, d := range []protocol.ErrorDetail{realDetail(), bad, realDetail()} {
+		page = append(page, errorRow(d.Component, d.Message[:20], d.ErrID,
+			protocol.Link{Label: "Trinetra bug", URL: trinetraDraft(d, testEnv, "web-1", nil)},
+			protocol.Link{Label: "Own repo", URL: ownErrorDraft("acme/infra", d, testEnv, nil)},
+			protocol.Link{Label: "Search existing", URL: searchURL(d.ErrID)}))
+	}
+	if len(page) != 3 {
+		t.Fatalf("%d widgets", len(page))
+	}
+	for i, w := range page {
+		if w.Link == nil {
+			t.Fatalf("widget %d is %s", i, w.Kind)
+		}
+		want := 3
+		if i == 1 {
+			want = 2
+		}
+		if len(w.Link.Links) != want {
+			t.Errorf("widget %d: %d links", i, len(w.Link.Links))
+		}
+		for _, l := range w.Link.Links {
+			if err := hostLinkOK(l.URL); err != nil {
+				t.Errorf("widget %d %s: %v", i, l.Label, err)
+			}
+		}
+		note := strings.Contains(w.Link.Text, "Trinetra draft unavailable for this error; use `trinetra errors show 0a1b2c3d4e5f`")
+		if note != (i == 1) {
+			t.Errorf("widget %d text %q", i, w.Link.Text)
+		}
+	}
+	if page[1].Link.Links[0].Label != "Own repo" {
+		t.Errorf("links %+v", page[1].Link.Links)
+	}
+}
+
+func TestErrorRowWithNoSafeLinkIsText(t *testing.T) {
+	w := errorRow("web", "boom", "../x", protocol.Link{Label: "Trinetra bug", URL: "https://github.com/x/y/issues/new?body=token%3D%5Btoken%5D"})
+	if w.Text == nil || w.Text.Text != "boom\nTrinetra draft unavailable for this error" {
+		t.Errorf("widget %+v", w)
+	}
+}
+
+func TestSafeLink(t *testing.T) {
+	if _, ok := safeLink("x", "https://github.com/acme/infra/issues/new?body=ok"); !ok {
+		t.Error("plain link refused")
+	}
+	for _, raw := range []string{"", "http://github.com/x", "https://1.2.3.4/x", "https://github.com/x?body=" + url.QueryEscape("token "+ghToken)} {
+		if _, ok := safeLink("x", raw); ok {
+			t.Errorf("safeLink(%q) accepted", raw)
+		}
+	}
+	if _, ok := safeLink(strings.Repeat("l", protocol.MaxLinkLabel+1), "https://github.com/x"); ok {
+		t.Error("long label accepted")
 	}
 }
