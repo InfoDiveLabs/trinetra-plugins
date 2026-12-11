@@ -47,7 +47,7 @@ func stateCell(status string) pluginsdk.Cell {
 func outputCell(s string) pluginsdk.Cell {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	if len(s) > 120 {
-		s = strings.ToValidUTF8(s[:117], "") + "..."
+		s = strings.ToValidUTF8(s[:117], "") + "…"
 	}
 	if s == "" {
 		return pluginsdk.EmptyCell()
@@ -77,13 +77,21 @@ func pageWidgets(checks []checkView, base string, configured bool, selected stri
 		{Label: "Set up"},
 	}
 	cells := make([][]pluginsdk.Cell, 0, len(checks))
-	pick := checks[0]
+	pickIdx := 0
+	for i, r := range checks {
+		if checkID(r.Name, i) == selected {
+			pickIdx = i
+			break
+		}
+	}
+	pick := checks[pickIdx]
 	for i, r := range checks {
 		id := checkID(r.Name, i)
-		if id == selected {
-			pick = r
-		}
 		link := pluginsdk.LinkCell("Set up", pluginsdk.RefPageParam("checks", "check", id))
+		if i == pickIdx {
+			link = pluginsdk.TextCell("Shown")
+			link.Tone = "muted"
+		}
 		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), timeCell(r.NextDue), outputCell(r.Output), link})
 	}
 	ws = append(ws, pluginsdk.TypedTable("Checks", cols, cells))

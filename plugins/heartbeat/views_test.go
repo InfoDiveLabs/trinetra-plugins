@@ -188,9 +188,29 @@ func TestSetUpLinks(t *testing.T) {
 	for i, row := range ws[0].Table.Cells {
 		c := row[len(row)-1]
 		want := pluginsdk.RefPageParam("checks", "check", fmt.Sprintf("job-%d", i))
-		if c.Href != want || c.Text == "" {
+		if i == 0 {
+			if c.Href != "" || c.Text != "Shown" || c.Tone != "muted" {
+				t.Fatalf("selected row %+v", c)
+			}
+			continue
+		}
+		if c.Href != want || c.Text != "Set up" {
 			t.Fatalf("row %d link %+v", i, c)
 		}
+	}
+	ws, _ = pageWidgets(manyRows(3), "http://x", true, "job-2")
+	if c := ws[0].Table.Cells[2][5]; c.Text != "Shown" || c.Href != "" {
+		t.Fatalf("job-2 selected: %+v", c)
+	}
+	if c := ws[0].Table.Cells[0][5]; c.Text != "Set up" || c.Href == "" {
+		t.Fatalf("job-0 unselected: %+v", c)
+	}
+}
+
+func TestOutputIsClippedWithOneEllipsis(t *testing.T) {
+	c := outputCell(strings.Repeat("a", 300))
+	if !strings.HasSuffix(c.Text, "…") || strings.Contains(c.Text, "...") || len(c.Text) > 120 {
+		t.Fatalf("cell %q (%d bytes)", c.Text, len(c.Text))
 	}
 }
 
