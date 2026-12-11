@@ -13,7 +13,7 @@ func (a *app) page() ([]pluginsdk.Widget, string) {
 	a.mu.Unlock()
 	var out []pluginsdk.Widget
 	if cfgErr != "" {
-		out = append(out, pluginsdk.Compact(pluginsdk.StatTone(pluginsdk.Stat("Settings problem", cfgErr, ""), "warn")))
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Settings problem", cfgErr)))
 	}
 	if lastErr != "" {
 		out = append(out, pluginsdk.Compact(pluginsdk.Text("Last send failed", lastErr)))

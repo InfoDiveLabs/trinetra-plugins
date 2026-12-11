@@ -57,17 +57,23 @@ func TestNoReportYet(t *testing.T) {
 
 func TestInvalidSettingsKeepReportAndAction(t *testing.T) {
 	e := sentEnv(t)
-	e.h.SetConfig(map[string]any{"schedule": "daily", "at": "99:99", "timezone": "UTC"})
+	e.h.SetConfig(map[string]any{"schedule": "daily", "at": "99:99", "weekday": "Funday", "timezone": "UTC"})
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && e.h.Status().State != "degraded" {
 		time.Sleep(10 * time.Millisecond)
+	}
+	if e.h.Status().State != "degraded" {
+		t.Fatal("never degraded")
 	}
 	ws, state := e.a.page()
 	if state != "" || len(ws) != 3 {
 		t.Fatalf("state %q widgets %+v", state, ws)
 	}
-	if ws[0].Kind != protocol.WidgetStat || ws[0].Title != "Settings problem" || ws[0].Variant != "compact" || ws[0].Stat.Tone != "warn" || !strings.Contains(ws[0].Stat.Value, "at") {
+	if ws[0].Kind != protocol.WidgetText || ws[0].Title != "Settings problem" || ws[0].Variant != "compact" {
 		t.Errorf("problem line = %+v", ws[0])
+	}
+	if msg := ws[0].Text.Text; strings.Contains(msg, "map[") || !strings.HasPrefix(msg, "at: ") || !strings.Contains(msg, "; weekday: ") {
+		t.Errorf("message = %q", msg)
 	}
 	if ws[1].Text == nil || ws[1].Text.Format != "code" || ws[1].Text.Text == "" {
 		t.Errorf("report = %+v", ws[1])

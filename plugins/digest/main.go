@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -108,6 +110,19 @@ func parseSchedule(cfg pluginsdk.Config) (Schedule, pluginsdk.FieldErrors) {
 	return s, errs
 }
 
+func formatFieldErrors(errs pluginsdk.FieldErrors) string {
+	keys := make([]string, 0, len(errs))
+	for k := range errs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = k + ": " + errs[k]
+	}
+	return strings.Join(parts, "; ")
+}
+
 func validateConfig(cfg pluginsdk.Config) pluginsdk.FieldErrors {
 	_, errs := parseSchedule(cfg)
 	return errs
@@ -159,7 +174,7 @@ func (a *app) apply(cfg pluginsdk.Config) {
 		}
 	}
 	if errs != nil {
-		a.cfgErr = fmt.Sprint(errs)
+		a.cfgErr = formatFieldErrors(errs)
 	} else {
 		a.sched, a.cfgErr = s, ""
 	}
