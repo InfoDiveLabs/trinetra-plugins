@@ -1,14 +1,13 @@
 # Container control
 
-Start, stop and restart Docker containers from Trinetra. An admin picks which containers the plugin may touch; the buttons appear in the container drawer and on a Containers page, only for those containers.
+Start, stop and restart Docker containers from Trinetra. An admin picks which containers the plugin may touch; the buttons appear on the Monitoring container rows and in the container drawer, only for those containers.
 
 What it adds:
 
-- **Container drawer.** `Start` on a container that is not running, `Stop` and `Restart` on one that is, each only when the container is among the ones you picked and the verb was granted.
-- **Containers page.** A line with how many containers are running and stopped, then one table: name, state, health, image, Compose project, restarts and when it started. Running containers come first, then by name. Admins get the same buttons on each row. The table shows at most 200 containers and says so when there are more.
-- **Recent actions.** The last 10 container actions this plugin has seen since it started: its own stops and restarts with their result, and every successful start, stop or restart reported by the host, including those of other plugins. Other container events (pause, unpause, kill, Compose updates) are not listed. They are kept in memory only, so a restart of the plugin clears them.
+- **Row and drawer buttons.** `Start` on a container that is not running, `Stop` and `Restart` on one that is. They are declared in the plugin's manifest and Trinetra shows them on the core container rows and in the drawer, only to admins, only for containers among the ones you picked, and only when the verb was granted. The plugin has no page of its own.
+- **Recent actions.** A section in the container drawer: the last 10 container actions this plugin has seen since it started, filtered to that container, newest first. They are its own stops and restarts with their result, and every successful start, stop or restart reported by the host, including those of other plugins. Other container events (pause, unpause, kill, Compose updates) are not listed. They are kept in memory only, so a restart of the plugin clears them. A container with no actions shows no section.
 
-Stop and restart run as jobs on the host: the button answers `Stopping web…` at once and the result appears under recent actions. Start finishes before the button answers. When the host refuses an action (the container is protected, outside your choice, busy, or Docker refused), the button shows the host's own message unchanged.
+Stop and restart run as jobs on the host: the button answers `Stopping web…` at once and the result appears under recent actions in the drawer. Start finishes before the button answers. When the host refuses an action (the container is protected, outside your choice, busy, or Docker refused), the button shows the host's own message unchanged.
 
 ## Choosing containers
 
