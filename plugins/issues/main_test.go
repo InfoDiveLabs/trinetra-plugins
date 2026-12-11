@@ -9,7 +9,6 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/manifest"
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdktest"
-	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
 const (
@@ -26,8 +25,8 @@ func TestManifestIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != "issues" || m.Name != "Issue drafts" || m.Publisher != "InfoDiveLabs" || m.Version != "0.1.0" ||
-		m.HostAPI != "^1.4" || m.MinTrinetra != "0.8.0-beta.2" {
+	if m.ID != "issues" || m.Name != "Issue drafts" || m.Publisher != "InfoDiveLabs" || m.Version != "0.2.0" ||
+		m.HostAPI != "^1.5" || m.MinTrinetra != "0.8.0-beta.3" {
 		t.Errorf("identity %s %s %s %s %s %s", m.ID, m.Name, m.Publisher, m.Version, m.HostAPI, m.MinTrinetra)
 	}
 	if want := []manifest.Permission{manifest.PermErrorsRead, manifest.PermAlertsRead}; !slices.Equal(m.Permissions, want) {
@@ -41,20 +40,38 @@ func TestManifestIsValid(t *testing.T) {
 		id    string
 		title string
 		role  manifest.Role
+		order int
 	}
 	var slots []slot
 	for _, s := range m.Contributes.Slots {
-		slots = append(slots, slot{s.Slot, s.ID, s.Title, s.MinRole})
+		slots = append(slots, slot{s.Slot, s.ID, s.Title, s.MinRole, s.Order})
 	}
 	wantSlots := []slot{
-		{manifest.SlotNavPage, "issues", "Issue drafts", manifest.RoleAdmin},
-		{manifest.SlotSettingsForm, "settings", "Issue drafts", manifest.RoleAdmin},
+		{manifest.SlotErrorAction, "draft", "Draft bug report", manifest.RoleAdmin, 10},
+		{manifest.SlotAlertAction, "open-issue", "Open issue", manifest.RoleAdmin, 50},
+		{manifest.SlotSettingsForm, "settings", "Issues", manifest.RoleAdmin, 0},
 	}
 	if !slices.Equal(slots, wantSlots) {
 		t.Errorf("slots %+v", slots)
 	}
-	if len(m.Contributes.Actions) != 0 {
-		t.Errorf("actions %+v", m.Contributes.Actions)
+	type action struct {
+		id, label string
+		role      manifest.Role
+		mutating  bool
+	}
+	var actions []action
+	for _, a := range m.Contributes.Actions {
+		actions = append(actions, action{a.ID, a.Label, a.MinRole, a.Mutating})
+		if a.Permission != "" {
+			t.Errorf("action %s has permission %s", a.ID, a.Permission)
+		}
+	}
+	wantActions := []action{{"draft", "Draft bug report", manifest.RoleAdmin, false}, {"open-issue", "Open issue", manifest.RoleAdmin, false}}
+	if !slices.Equal(actions, wantActions) {
+		t.Errorf("actions %+v", actions)
+	}
+	if _, ok := m.SlotDecl(manifest.SlotNavPage, "issues"); ok {
+		t.Error("the page is still declared")
 	}
 }
 
@@ -122,18 +139,6 @@ func TestOwnRepoNeverTrinetra(t *testing.T) {
 	}
 	if st := readSettings(cfg(t, map[string]any{"own_repo": "acme/infra"})); st.ownRepoOff != "" {
 		t.Errorf("note for a good repo: %q", st.ownRepoOff)
-	}
-}
-
-func TestPageSaysOwnRepoOff(t *testing.T) {
-	h := pluginsdktest.New(t, pluginID, []manifest.Permission{manifest.PermErrorsRead, manifest.PermAlertsRead}, map[string]any{"own_repo": "InfoDiveLabs/trinetra"})
-	h.Start(newPlugin())
-	res, err := h.Render(pluginID, protocol.SlotContext{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Widgets) == 0 || res.Widgets[0].Text == nil || !strings.Contains(res.Widgets[0].Text.Text, wantOwnRepoOff) {
-		t.Fatalf("widgets %+v", res.Widgets)
 	}
 }
 

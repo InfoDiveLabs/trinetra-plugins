@@ -296,16 +296,20 @@ func errorList(d protocol.ErrorDetail, env protocol.ErrorEnv, component string, 
 	if !errIDRe.MatchString(id) {
 		id = clean(id)
 	}
-	list := []string{
-		"Trinetra " + clean(env.Version),
-		clean(env.OS + "/" + env.Arch),
-		"isolation: " + clean(env.Isolation),
-		"component: " + component,
-		"err_id: " + id,
-		"count: " + strconv.Itoa(d.Count),
-		"first seen: " + rfc3339(d.First),
-		"last seen: " + rfc3339(d.Last),
+	list := []string{"Trinetra " + clean(env.Version)}
+	if env.OS != "" || env.Arch != "" {
+		list = append(list, clean(env.OS+"/"+env.Arch))
 	}
+	if env.Isolation != "" {
+		list = append(list, "isolation: "+clean(env.Isolation))
+	}
+	list = append(list,
+		"component: "+component,
+		"err_id: "+id,
+		"count: "+strconv.Itoa(d.Count),
+		"first seen: "+rfc3339(d.First),
+		"last seen: "+rfc3339(d.Last),
+	)
 	if strings.HasPrefix(d.Component, "plugin:") {
 		v := d.PluginVersion
 		if v == "" {

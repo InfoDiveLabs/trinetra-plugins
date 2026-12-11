@@ -1,22 +1,24 @@
 # Issue drafts
 
-Opens a pre-filled GitHub issue for an error in Trinetra's error journal, or for an alert. Needs Trinetra 0.8.0-beta.2 or later (`host_api ^1.4`).
+Drafts a pre-filled GitHub issue for an error in Trinetra's error journal, or for an alert. Needs Trinetra 0.8.0-beta.3 or later (`host_api ^1.5`).
 
-The **Issue drafts** page (admins only) lists the newest error groups. Each row has up to three buttons:
+The plugin has no page of its own. It adds two buttons, for admins only, and builds the draft for the one row you click:
 
-- **Draft Trinetra bug**: a redacted bug report for `InfoDiveLabs/trinetra`.
-- **Draft issue in owner/repo**: a full report for your own repository, when `own_repo` is set.
-- **Search existing**: Trinetra's issues searched for the error's `err_id`, so you can add to a report that is already open.
+- **Draft bug report**, on each row of the **Errors** page. The result has up to three links:
+  - **Draft Trinetra bug**: a redacted bug report for `InfoDiveLabs/trinetra`.
+  - **Draft in owner/repo**: a full report for your own repository, when `own_repo` is set.
+  - **Search existing**: Trinetra's issues searched for the error's `err_id`, so you can add to a report that is already open.
+- **Open issue**, on each alert. It needs `own_repo`: the result is one link that drafts the alert in your repository. Without `own_repo`, it says so and links to this plugin's settings. Alerts never get a Trinetra bug draft.
 
-When `own_repo` is set, the page also lists active alerts and those of the last 24 hours, each with a draft for your repository. Alerts never get a Trinetra bug draft.
+The Errors page runs the plugin on the master, with the error's origin hosts passed along, so those host names are redacted in the Trinetra draft.
 
-Nothing is sent by Trinetra. Each button opens GitHub's new-issue form in your browser with the title, body and labels filled in; you read it and submit it there, signed in as yourself. The plugin makes no network connection and stores no token. Drafts are built when the page is shown and are not kept.
+Nothing is sent by Trinetra. Each link opens GitHub's new-issue form in your browser with the title, body and labels filled in; you read it and submit it there, signed in as yourself. The plugin makes no network connection and stores no token. Drafts are built when you click and are not kept.
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `own_repo` | empty | `owner/repo` on GitHub for your own issues. Empty: Trinetra bug drafts only, and no alert rows. |
+| `own_repo` | empty | `owner/repo` on GitHub for your own issues. Empty: Trinetra bug drafts only, and the alert button points to this setting. |
 | `labels_trinetra` | `bug,from-trinetra` | Labels suggested on a Trinetra bug draft. GitHub applies them only if you may label issues there. |
 | `labels_own` | empty | Labels added to drafts for your own repository. |
 
@@ -34,7 +36,7 @@ labels_own:      ops,trinetra
 
 The body starts with `Redacted by the Trinetra issues plugin. Check before submitting.` and a link to search for an existing report. Then:
 
-- Trinetra version, OS/architecture and isolation mode.
+- Trinetra version and the OS/architecture of the master.
 - The component, `err_id`, count, and first and last seen times (UTC). For a plugin, its id and version.
 - The message.
 - The stack, rebuilt from Trinetra's own frames only: functions under `github.com/InfoDiveLabs/trinetra/` or `github.com/InfoDiveLabs/trinetra-plugins/`, with the file path from `internal/`, `sdk/`, `cmd/` or `plugins/` on, and the line number. No other stack text is copied.
@@ -65,9 +67,9 @@ The draft for your own repository is not redacted: it has the host names, the fu
 ## Limits
 
 - Every link is under 8,000 bytes. A long draft is cut stack first, then fields (largest first), then the message, and says `(truncated)` where it cut. Read the full record on the host with `sudo trinetra errors show <err_id>`.
-- The page shows at most 19 error groups, or 12 when alert rows are shown, plus up to 7 alerts. Only the newest groups are shown; the summary at the top counts the rest, and `sudo trinetra errors` lists them all.
-- The page stops drafting after 1.5 seconds and shows the rows it has; the summary says how many groups were not drafted in time.
-- If Trinetra refuses one button's link, only that button is dropped, and the row says which one is not available and how to read the error on the host.
+- The journal and alert reads must finish within the action's time budget; otherwise the result says the error or alert could not be read in time.
+- An error or alert that is no longer in the journal or the last 30 days of alert history gets a plain message and no links.
+- If Trinetra refuses one link, only that link is dropped, and the result says which one is not available and how to read the error on the host.
 
 ## What it cannot do
 
@@ -78,6 +80,6 @@ The draft for your own repository is not redacted: it has the host names, the fu
 ## Permissions
 
 <!-- trinetra:permissions -->
-- `errors.read` (medium): Lists recorded errors and reads one error's stack to fill an issue draft.
-- `alerts.read` (low): Lists active and recent alerts to fill an issue draft for your own repository.
+- `errors.read` (medium): Reads the stack and details of the one error you pick to fill an issue draft.
+- `alerts.read` (low): Reads the one alert you pick, from the active and recent alerts, to fill an issue draft for your own repository.
 <!-- /trinetra:permissions -->
