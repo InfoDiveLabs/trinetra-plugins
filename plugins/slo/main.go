@@ -387,7 +387,7 @@ func (a *app) snapshot() ([]Objective, map[string]ObjState, []string) {
 
 func (a *app) reportStatus() {
 	objs, st, errs := a.snapshot()
-	state, msg := "ok", fmt.Sprintf("%d objectives", len(objs))
+	state, msg := "ok", fmt.Sprintf("%d %s", len(objs), map[bool]string{true: "objective", false: "objectives"}[len(objs) == 1])
 	var problems []string
 	var noData, failed, short []string
 	waiting := map[string][]string{}

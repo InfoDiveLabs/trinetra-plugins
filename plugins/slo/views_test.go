@@ -57,14 +57,35 @@ func TestObjectivesTable(t *testing.T) {
 		t.Fatalf("burn = %+v", burn)
 	}
 	wait := tb.Cells[2]
-	if wait[4].Text != "Install a checks provider such as Uptime to track this objective." || wait[4].Tone != "muted" || !wait[4].Badge || !wait[2].Empty || !wait[3].Empty {
+	if wait[4].Text != "waiting" || wait[4].Tone != "muted" || !wait[4].Badge || !wait[2].Empty || !wait[3].Empty {
 		t.Fatalf("wait = %+v", wait)
 	}
-	if pick := tb.Cells[5]; pick[4].Text != "Choose which plugin provides checks under Integrations → SLO." {
+	if pick := tb.Cells[5]; pick[4].Text != "waiting" || pick[4].Tone != "muted" {
 		t.Fatalf("pick = %+v", pick)
 	}
-	if cold := tb.Cells[6]; cold[4].Text != "Waiting for the first checks." {
+	if cold := tb.Cells[6]; cold[4].Text != "waiting" || cold[4].Tone != "muted" {
 		t.Fatalf("cold = %+v", cold)
+	}
+	var wl *protocol.Widget
+	for i, w := range ws {
+		if w.Title == "Waiting for checks" {
+			wl = &ws[i]
+		}
+	}
+	if wl == nil || wl.Variant != "compact" {
+		t.Fatalf("no waiting line: %+v", ws)
+	}
+	for _, line := range []string{
+		"wait: " + waitInstall,
+		"pick: " + waitChoose,
+		"cold: " + waitFirst,
+	} {
+		if !strings.Contains(wl.Text.Text, line) {
+			t.Errorf("waiting line lacks %q: %q", line, wl.Text.Text)
+		}
+	}
+	if strings.Contains(wl.Text.Text, "web") || strings.Contains(wl.Text.Text, "burn") {
+		t.Errorf("waiting line names an objective that is not waiting: %q", wl.Text.Text)
 	}
 	if m := tb.Cells[3][3].Meter; m == nil || *m != 1 {
 		t.Fatalf("over 100%% not clamped: %+v", tb.Cells[3][3])

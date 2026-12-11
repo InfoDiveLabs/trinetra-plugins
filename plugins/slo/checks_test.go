@@ -46,6 +46,24 @@ func tableRow(t *testing.T, h *pluginsdktest.FakeHost, name string) []string {
 	return nil
 }
 
+func waitLine(t *testing.T, h *pluginsdktest.FakeHost, name string) string {
+	t.Helper()
+	res, err := h.Render("objectives", protocol.SlotContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range res.Widgets {
+		if w.Title == "Waiting for checks" {
+			for _, l := range strings.Split(w.Text.Text, "\n") {
+				if rest, ok := strings.CutPrefix(l, name+": "); ok {
+					return rest
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func TestParseChecksTarget(t *testing.T) {
 	o, err := ParseObjective(`web series=checks:api.prod target=99.9 window=7d`)
 	if err != nil || o.Check != "api.prod" || o.Good != (Good{Op: OpEQ, Value: 1}) {
@@ -93,7 +111,7 @@ func TestSLOUnboundStatus(t *testing.T) {
 	t.Cleanup(a.stop)
 	waitFor(t, "waiting and evaluated", func() bool {
 		w, c := tableRow(t, h, "web"), tableRow(t, h, "calm")
-		return w != nil && c != nil && w[len(w)-1] == "Install a checks provider such as Uptime to track this objective." && c[len(c)-1] == "ok"
+		return w != nil && c != nil && w[len(w)-1] == "waiting" && c[len(c)-1] == "ok" && waitLine(t, h, "web") == "Install a checks provider such as Uptime to track this objective."
 	})
 	waitFor(t, "status names the wait", func() bool {
 		s := h.Status()
@@ -254,7 +272,7 @@ func TestSLOWaitingResolvesOpenAlerts(t *testing.T) {
 	})
 	waitFor(t, "waiting row", func() bool {
 		r := tableRow(t, h, "web")
-		return r != nil && r[len(r)-1] == waitInstall
+		return r != nil && r[len(r)-1] == "waiting" && waitLine(t, h, "web") == waitInstall
 	})
 }
 
@@ -269,7 +287,7 @@ func TestSLOChooseProviderStatus(t *testing.T) {
 	t.Cleanup(a.stop)
 	waitFor(t, "choose copy", func() bool {
 		r := tableRow(t, h, "web")
-		return r != nil && r[len(r)-1] == "Choose which plugin provides checks under Integrations → SLO." &&
+		return r != nil && r[len(r)-1] == "waiting" && waitLine(t, h, "web") == "Choose which plugin provides checks under Integrations → SLO." &&
 			strings.Contains(h.Status().Message, "Choose which plugin provides checks under Integrations → SLO.")
 	})
 }

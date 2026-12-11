@@ -64,7 +64,7 @@ func ObjectivesPage(objs []Objective, st map[string]ObjState, notes []string) []
 	}
 	cells := make([][]protocol.Cell, 0, len(objs))
 	var series []pluginsdk.SeriesRef
-	var errLines []string
+	var errLines, waitLines []string
 	for _, o := range objs {
 		s := st[o.Name]
 		cur := pluginsdk.EmptyCell()
@@ -73,6 +73,8 @@ func ObjectivesPage(objs []Objective, st map[string]ObjState, notes []string) []
 		}
 		if s.Err != "" {
 			errLines = append(errLines, o.Name+": "+s.Err)
+		} else if w := waitSentence(s); w != "" {
+			waitLines = append(waitLines, o.Name+": "+w)
 		}
 		target := pluginsdk.TextCell(fmt.Sprintf("%g%% over %s", o.Target, windowText(o.Window)))
 		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(o.Name), target, cur, budgetCell(s), stateBadge(s)})
@@ -81,24 +83,40 @@ func ObjectivesPage(objs []Objective, st map[string]ObjState, notes []string) []
 		}
 	}
 	out = append(out, pluginsdk.TypedTable("Objectives", cols, cells))
+	if len(waitLines) > 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Waiting for checks", strings.Join(waitLines, "\n"))))
+	}
 	if len(errLines) > 0 {
 		out = append(out, pluginsdk.Compact(pluginsdk.Text("Series errors", strings.Join(errLines, "\n"))))
 	}
 	return append(out, pluginsdk.Timeseries("Error budget remaining", "%", series...))
 }
 
-func stateText(s ObjState) string {
+// waitSentence is the next step for an objective that has no checks yet, or "" when it is not waiting for them.
+func waitSentence(s ObjState) string {
 	switch {
 	case s.Err != "":
-		return "error"
+		return ""
 	case s.Waiting && s.Wait != "":
 		return s.Wait
 	case s.Waiting:
 		return waitUnknown
+	case s.Checked && !s.Verdict.HasBudget && s.Checks:
+		return waitFirst
+	}
+	return ""
+}
+
+func stateText(s ObjState) string {
+	switch {
+	case s.Err != "":
+		return "error"
+	case s.Waiting:
+		return "waiting"
 	case !s.Checked:
 		return "waiting for first run"
 	case !s.Verdict.HasBudget && s.Checks:
-		return waitFirst
+		return "waiting"
 	case !s.Verdict.HasBudget:
 		return "no data"
 	case s.Fast:
