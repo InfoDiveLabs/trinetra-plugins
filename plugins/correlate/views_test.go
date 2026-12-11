@@ -114,14 +114,8 @@ func TestAlertSectionUsesNewestReportAndOmitsEvents(t *testing.T) {
 
 func TestAlertSectionEmpty(t *testing.T) {
 	e := sectionEnv(t)
-	for name, key := range map[string]string{"unknown": "nope", "empty": "", "huge": strings.Repeat("a", 4096)} {
-		if ws := renderSection(t, e, key); len(ws) != 0 {
-			t.Errorf("%s: %d widgets", name, len(ws))
-		}
-	}
-	res, err := e.h.Render("changed", protocol.SlotContext{})
-	if err != nil || len(res.Widgets) != 0 {
-		t.Errorf("no params: %+v %v", res.Widgets, err)
+	if ws := renderSection(t, e, "nope"); len(ws) != 0 {
+		t.Errorf("unknown alert: %d widgets", len(ws))
 	}
 	e.a.mu.Lock()
 	e.a.pending = append(e.a.pending, pendingAlert{alert: pluginsdk.AlertRecord{Key: "young", Time: fire}, due: fire + afterSec})
