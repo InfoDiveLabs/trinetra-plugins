@@ -233,16 +233,3 @@ func TestValidateThroughHost(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
-
-func TestStartingPage(t *testing.T) {
-	h := pluginsdktest.New(t, pluginID, []manifest.Permission{manifest.PermErrorsRead, manifest.PermAlertsRead}, nil)
-	h.SetJournalErrors(protocol.ErrorsResponse{Groups: []protocol.ErrorGroup{{ErrID: "0123456789ab", Component: "daemon", Count: 1}}}, nil)
-	h.Start(newPlugin())
-	res, err := h.Render(pluginID, protocol.SlotContext{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Widgets) != 1 || res.Widgets[0].Text == nil || res.Widgets[0].Text.Text != "Issue drafts is starting: 1 error groups, 0 active alerts." {
-		t.Fatalf("widgets %+v", res.Widgets)
-	}
-}

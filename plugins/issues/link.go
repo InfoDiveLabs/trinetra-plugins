@@ -35,25 +35,25 @@ func longRun(s string) bool {
 	}
 	return false
 }
-func errorRow(title, text, errID string, links ...protocol.Link) protocol.Widget {
+func linkRow(title, text, errID string, links ...protocol.Link) (protocol.Widget, bool) {
 	var kept []protocol.Link
-	dropped := false
+	var dropped []string
 	for _, l := range links {
 		if k, ok := safeLink(l.Label, l.URL); ok {
 			kept = append(kept, k)
 		} else if l.URL != "" {
-			dropped = true
+			dropped = append(dropped, l.Label)
 		}
-	}
-	if dropped {
-		note := "Trinetra draft unavailable for this error"
-		if errIDRe.MatchString(errID) {
-			note += "; use `trinetra errors show " + errID + "`"
-		}
-		text = strings.TrimSpace(text + "\n" + note)
 	}
 	if len(kept) == 0 {
-		return pluginsdk.Text(title, text)
+		return protocol.Widget{}, false
 	}
-	return pluginsdk.Link(title, text, kept[:min(len(kept), protocol.MaxLinksPerWidget)]...)
+	if len(dropped) > 0 {
+		note := "Not available for this error: " + strings.Join(dropped, ", ") + "."
+		if errIDRe.MatchString(errID) {
+			note += " Run trinetra errors show " + errID + " on the host for the details."
+		}
+		text = strings.TrimSpace(cutBytes(text, protocol.MaxWidgetString-len(note)-1) + "\n" + note)
+	}
+	return pluginsdk.Link(title, text, kept[:min(len(kept), protocol.MaxLinksPerWidget)]...), true
 }

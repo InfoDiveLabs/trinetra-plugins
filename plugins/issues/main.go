@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"fmt"
 	"log"
 	"net/url"
 	"os"
@@ -154,15 +153,7 @@ func readSettings(c pluginsdk.Config) settings {
 func newPlugin() *pluginsdk.Plugin {
 	p := pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON})
 	p.HandleValidateConfig(validateSettings)
-	p.HandleSlot(pluginID, func(ctx context.Context, req protocol.SlotRequest) ([]protocol.Widget, error) {
-		groups, _ := p.JournalErrors(protocol.ErrorsQuery{Limit: protocol.MaxErrorGroups})
-		alerts, _ := p.ActiveAlerts()
-		text := fmt.Sprintf("Issue drafts is starting: %d error groups, %d active alerts.", len(groups.Groups), len(alerts))
-		if off := readSettings(p.Config()).ownRepoOff; off != "" {
-			text += "\n" + off
-		}
-		return []protocol.Widget{pluginsdk.Text("Issue drafts", text)}, nil
-	})
+	p.HandleSlot(pluginID, func(context.Context, protocol.SlotRequest) ([]protocol.Widget, error) { return page(p) })
 	return p
 }
 

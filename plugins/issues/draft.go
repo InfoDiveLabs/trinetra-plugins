@@ -226,12 +226,15 @@ func occurrenceHosts(d protocol.ErrorDetail) []string {
 	return hs
 }
 
-func searchLine(d protocol.ErrorDetail, newest protocol.ErrorOccurrence) string {
-	id := d.ErrID
+func searchID(d protocol.ErrorDetail, newest protocol.ErrorOccurrence) string {
 	if o := newest.Fields["origin_err_id"]; errIDRe.MatchString(o) {
-		id = o
+		return o
 	}
-	s := searchURL(id)
+	return d.ErrID
+}
+
+func searchLine(d protocol.ErrorDetail, newest protocol.ErrorOccurrence) string {
+	s := searchURL(searchID(d, newest))
 	if s == "" {
 		s = "https://github.com/" + trinetraRepo + "/issues"
 	}

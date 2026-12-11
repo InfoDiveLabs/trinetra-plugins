@@ -139,18 +139,16 @@ func TestOneRefusedDraftLeavesPageIntact(t *testing.T) {
 	bad.Message = "unexpected payload " + strings.Repeat("x", 60)
 	var page []protocol.Widget
 	for _, d := range []protocol.ErrorDetail{realDetail(), bad, realDetail()} {
-		page = append(page, errorRow(d.Component, d.Message[:20], d.ErrID,
-			protocol.Link{Label: "Trinetra bug", URL: trinetraDraft(d, testEnv, "web-1", nil)},
-			protocol.Link{Label: "Own repo", URL: ownErrorDraft("acme/infra", d, testEnv, "web-1", nil)},
-			protocol.Link{Label: "Search existing", URL: searchURL(d.ErrID)}))
-	}
-	if len(page) != 3 {
-		t.Fatalf("%d widgets", len(page))
+		w, ok := linkRow(d.Component, d.Message[:20], d.ErrID,
+			protocol.Link{Label: "Draft Trinetra bug", URL: trinetraDraft(d, testEnv, "web-1", nil)},
+			protocol.Link{Label: "Draft issue in acme/infra", URL: ownErrorDraft("acme/infra", d, testEnv, "web-1", nil)},
+			protocol.Link{Label: "Search existing", URL: searchURL(d.ErrID)})
+		if !ok {
+			t.Fatalf("row %s dropped", d.ErrID)
+		}
+		page = append(page, w)
 	}
 	for i, w := range page {
-		if w.Link == nil {
-			t.Fatalf("widget %d is %s", i, w.Kind)
-		}
 		want := 3
 		if i == 1 {
 			want = 1
@@ -163,7 +161,7 @@ func TestOneRefusedDraftLeavesPageIntact(t *testing.T) {
 				t.Errorf("widget %d %s: %v", i, l.Label, err)
 			}
 		}
-		note := strings.Contains(w.Link.Text, "Trinetra draft unavailable for this error; use `trinetra errors show 0a1b2c3d4e5f`")
+		note := strings.Contains(w.Link.Text, "Not available for this error: Draft Trinetra bug, Draft issue in acme/infra. Run trinetra errors show 0a1b2c3d4e5f on the host for the details.")
 		if note != (i == 1) {
 			t.Errorf("widget %d text %q", i, w.Link.Text)
 		}
@@ -173,9 +171,30 @@ func TestOneRefusedDraftLeavesPageIntact(t *testing.T) {
 	}
 }
 
-func TestErrorRowWithNoSafeLinkIsText(t *testing.T) {
-	w := errorRow("web", "boom", "../x", protocol.Link{Label: "Trinetra bug", URL: "https://github.com/x/y/issues/new?body=" + strings.Repeat("a", 40)})
-	if w.Text == nil || w.Text.Text != "boom\nTrinetra draft unavailable for this error" {
+func TestRefusedNoteNamesTheDroppedLink(t *testing.T) {
+	refused := "https://github.com/acme/infra/issues/new?body=" + strings.Repeat("a", 60)
+	w, ok := linkRow("web", "boom", "0a1b2c3d4e5f",
+		protocol.Link{Label: "Draft Trinetra bug", URL: "https://github.com/InfoDiveLabs/trinetra/issues/new?body=ok"},
+		protocol.Link{Label: "Draft issue in acme/infra", URL: refused})
+	if !ok || len(w.Link.Links) != 1 {
+		t.Fatalf("widget %+v", w)
+	}
+	if strings.Contains(w.Link.Text, "Trinetra bug") || !strings.Contains(w.Link.Text, "Not available for this error: Draft issue in acme/infra.") {
+		t.Errorf("text %q", w.Link.Text)
+	}
+}
+
+func TestEmptyDraftAddsNoNote(t *testing.T) {
+	w, ok := linkRow("web", "boom", "0a1b2c3d4e5f",
+		protocol.Link{Label: "Draft Trinetra bug", URL: ""},
+		protocol.Link{Label: "Search existing", URL: searchURL("0a1b2c3d4e5f")})
+	if !ok || len(w.Link.Links) != 1 || w.Link.Text != "boom" {
+		t.Errorf("widget %+v %v", w, ok)
+	}
+}
+
+func TestRowWithNoSafeLinkIsDropped(t *testing.T) {
+	if w, ok := linkRow("web", "boom", "../x", protocol.Link{Label: "Draft Trinetra bug", URL: "https://github.com/x/y/issues/new?body=" + strings.Repeat("a", 40)}); ok {
 		t.Errorf("widget %+v", w)
 	}
 }
