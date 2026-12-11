@@ -165,7 +165,7 @@ func TestDraftActionOriginIsBounded(t *testing.T) {
 func TestOpenIssueNeedsRepo(t *testing.T) {
 	h := startActions(t, nil, nil)
 	res := invoke(t, h, "open-issue", "cpu:web-1", nil)
-	if !res.OK || res.Message != "Set your repository in this plugin's settings to open issues for alerts." {
+	if res.OK || res.Message != "Set your repository in this plugin's settings to open issues for alerts." {
 		t.Fatalf("result %+v", res)
 	}
 	if len(res.Widgets) != 1 || res.Widgets[0].Link == nil || len(res.Widgets[0].Link.Links) != 1 || res.Widgets[0].Link.Links[0].URL != pluginsdk.RefSettings() {
@@ -176,7 +176,7 @@ func TestOpenIssueNeedsRepo(t *testing.T) {
 func TestOpenIssueSaysOwnRepoOff(t *testing.T) {
 	h := startActions(t, map[string]any{"own_repo": "InfoDiveLabs/trinetra"}, nil)
 	res := invoke(t, h, "open-issue", "cpu:web-1", nil)
-	if !res.OK || res.Message != wantOwnRepoOff {
+	if res.OK || res.Message != wantOwnRepoOff {
 		t.Fatalf("result %+v", res)
 	}
 }
@@ -253,7 +253,7 @@ func TestDraftStaysInBudget(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	res, err := draftAction(ctx, p, protocol.ActionRequest{Params: map[string]string{"target": realDetail().ErrID}})
-	if err != nil || res.OK || res.Message != "The error could not be read in time." {
+	if err != nil || res.OK || res.Message != "The error could not be read in time. Try again in a moment." {
 		t.Fatalf("result %+v, %v", res, err)
 	}
 	if took := time.Since(start); took >= 1200*time.Millisecond {
@@ -276,7 +276,7 @@ func TestAlertReadStaysInBudget(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	res, _ := openIssueAction(ctx, p, protocol.ActionRequest{Params: map[string]string{"target": "k"}})
-	if res.OK || res.Message != "The alert could not be read in time." {
+	if res.OK || res.Message != "The alert could not be read in time. Try again in a moment." {
 		t.Errorf("result %+v", res)
 	}
 	if took := time.Since(start); took >= 800*time.Millisecond {

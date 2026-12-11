@@ -28,8 +28,8 @@ const (
 	noRepoLine    = "Set your repository in this plugin's settings to open issues for alerts."
 	noErrorLine   = "That error is no longer in the journal."
 	noAlertLine   = "That alert is no longer in the history."
-	lateErrorLine = "The error could not be read in time."
-	lateAlertLine = "The alert could not be read in time."
+	lateErrorLine = "The error could not be read in time. Try again in a moment."
+	lateAlertLine = "The alert could not be read in time. Try again in a moment."
 )
 
 var (
@@ -56,7 +56,7 @@ func draftAction(ctx context.Context, p *pluginsdk.Plugin, req protocol.ActionRe
 	case err != nil && strings.Contains(err.Error(), "no error with id"):
 		return protocol.ActionResult{Message: noErrorLine}, nil
 	case err != nil:
-		return protocol.ActionResult{Message: "The error could not be read: " + errText(err) + "."}, nil
+		return protocol.ActionResult{Message: "The error could not be read: " + errText(err) + ". Try again in a moment."}, nil
 	case d.ErrID != id:
 		return protocol.ActionResult{Message: noErrorLine}, nil
 	}
@@ -82,7 +82,7 @@ func openIssueAction(ctx context.Context, p *pluginsdk.Plugin, req protocol.Acti
 			msg = s.ownRepoOff
 		}
 		link := protocol.Link{Label: "Open settings", URL: pluginsdk.RefSettings()}
-		return protocol.ActionResult{OK: true, Message: msg, Widgets: []protocol.Widget{pluginsdk.Link("Repository", "", link)}}, nil
+		return protocol.ActionResult{Message: msg, Widgets: []protocol.Widget{pluginsdk.Link("Repository", "", link)}}, nil
 	}
 	key := req.Params["target"]
 	if key == "" || len(key) > maxAlertKey || !utf8.ValidString(key) {
@@ -96,7 +96,7 @@ func openIssueAction(ctx context.Context, p *pluginsdk.Plugin, req protocol.Acti
 	i := slices.IndexFunc(recs, func(a protocol.AlertRecord) bool { return a.Key == key })
 	if i < 0 {
 		if err != nil {
-			return protocol.ActionResult{Message: "Alerts could not be read: " + errText(err) + "."}, nil
+			return protocol.ActionResult{Message: "Alerts could not be read: " + errText(err) + ". Try again in a moment."}, nil
 		}
 		return protocol.ActionResult{Message: noAlertLine}, nil
 	}
