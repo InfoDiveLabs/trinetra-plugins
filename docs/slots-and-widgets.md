@@ -17,7 +17,7 @@ A plugin never ships HTML or JavaScript. It declares slots in its manifest and a
 | `alert.action` | A button on the Alerts firing rows and in alert detail (host_api 1.5). | Host, from the manifest. |
 | `error.action` | A button on the Errors group rows and on the error detail page (host_api 1.5). | Host, from the manifest. |
 | `container.column`, `service.column`, `process.column`, `node.column`, `alert.column`, `error.column` | One extra column in that core table: Monitoring containers, services and processes, the Fleet nodes table, Alerts, Errors (host_api 1.5). | Plugin, through `RenderRows`. See [Row columns](#row-columns). |
-| `alert.section` | A section in alert detail. `context.params["alert"]` is the alert key (host_api 1.5). | Plugin. |
+| `alert.section` | A section in alert detail. `context.params["alert"]` is the alert key (host_api 1.5). An alert key over 128 bytes, or one with control, bidi or C1 characters, is not a valid page parameter, so the host drops the section for that alert. | Plugin. |
 | `dashboard.stat` | One tile in the dashboard's stat row, after the core tiles. Exactly one `stat` widget (host_api 1.5). | Plugin. |
 
 A `*.action` slot is decided by the host from the manifest and is never rendered by the plugin: it gets no `RenderSlot` call and needs no handler. Services and processes have columns only, no actions. See [Row actions](#row-actions-host_api-15).
@@ -76,6 +76,8 @@ A widget has a `kind`, an optional `title` and exactly one matching body. The SD
 | Plugin row actions per core row (host_api 1.5) | 2 inline, 8 in total; the rest go under a "More" menu |
 | Plugin tiles in the dashboard stat row (host_api 1.5) | 4 |
 | `dashboard.stat` value (host_api 1.5) | 12 characters |
+| `dashboard.stat` unit and hint (host_api 1.5) | 64 characters each |
+| `dashboard.stat` tile title (host_api 1.5) | 160 characters |
 | Row-action slots per object, per plugin (host_api 1.5) | 8 |
 | Column slots per object, per plugin (host_api 1.5) | 2 |
 | `alert.section` and `dashboard.stat` slots per plugin (host_api 1.5) | 2 each |
@@ -170,7 +172,7 @@ Keys are the row's own identity in host data:
 - `Origin` is set for an error row: the origin host names joined with commas.
 - A column slot is filled only when the plugin holds the read permission in the last column. Without it the column is not offered.
 - Leave a key out of the map to show the empty cell. This is the answer for a row the plugin does not know (a container created after the plugin last listed, an alert with no history). Never return an error for the whole call because one key is unknown.
-- A cell is `text`, `tone`, `badge`, `empty` and `href`, with text at most 120 bytes. `meter` is refused. More than 500 cells, a key the host did not ask for or an invalid cell makes the whole result invalid, and the column counts as failed.
+- A cell is `text`, `tone`, `badge`, `empty` and `href`. Keep text to 120 bytes: the fake host refuses more, and the real host cuts it with "…". A `meter`, an unknown tone or `empty` with other fields fails the column. More than 500 cells or a key the host did not ask for also fails the column. Text with control or bidi characters, or a refused link, shows the empty cell.
 - The header is the slot `title`. The slot's `align` (`start`, `end` or `center`) aligns the column.
 
 Answer from data the plugin already holds. A page never waits for your call: the host serves cells from a cache.
@@ -244,6 +246,17 @@ Two optional fields on any widget (host_api 1.5):
 
 The host drops a widget title that equals the slot title or the plugin name, ignoring case, so do not repeat them. `host.section` gets a host-written label from the slot title.
 
+## Text the host refuses
+
+The host checks plugin text for bidi and C1 control characters, which can reorder or hide what an operator reads. What happens depends on where the text sits.
+
+| Where the text is | What the host does |
+|---|---|
+| A widget title, a legacy or typed column label, typed cell text, a `kv` key, a status item name, a form submit or field label, a link text or link label | Refuses the whole widget and shows the refusal card in its place. |
+| A row-column cell (text with bidi, C1 or C0 control characters, or an `href` over 512 bytes or not allowed) | Shows the empty cell, a dash. The column still works. |
+| A `dashboard.stat` value, unit or hint with bidi, C1 or control characters, or a tile title with them | Does not show the tile. |
+| An action label, `confirm` text or plugin name with bidi or C1 characters, in the confirmation dialog | Shows host fallback text instead (the action id or plugin id). |
+
 ## Returning nothing
 
 A render with zero widgets means "omit me" (host_api 1.5; hosts apply it to every plugin):
@@ -264,7 +277,7 @@ A link, a table cell or a stat tile may point inside Trinetra with a host refere
 |---|---|
 | `trinetra:settings` | The plugin's own Integrations page. |
 | `trinetra:page/<slot_id>` | The plugin's own `nav.page` with that id, which must be declared. |
-| `trinetra:page/<slot_id>?<key>=<value>` | The same page with one parameter. It reaches the handler as `context.params[key]`; `key` is `[a-z][a-z0-9_]{0,31}` and the value is 1 to 128 printable bytes. |
+| `trinetra:page/<slot_id>?<key>=<value>` | The same page with one parameter. It reaches the handler as `context.params[key]`; `key` is `[a-z][a-z0-9_]{0,31}` and the value is 1 to 128 bytes of UTF-8 with no control, bidi or C1 characters. |
 | `trinetra:core/monitoring` | Monitoring. |
 | `trinetra:core/container?name=<n>` | Monitoring with that container's drawer open. |
 | `trinetra:core/alerts` | Alerts. |

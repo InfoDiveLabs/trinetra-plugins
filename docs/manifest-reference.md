@@ -123,7 +123,7 @@ Buttons and forms invoke actions. Role and permission are enforced from this dec
 |---|---|
 | `id` | Same pattern as a slot id. |
 | `label` | 1-40 characters. |
-| `confirm` | Optional confirmation text shown before a mutating action runs. |
+| `confirm` | Optional, at most 160 characters. Shown in the host dialog under "The plugin says" before a mutating action runs. |
 | `min_role` | Required: `viewer`, `responder` or `admin`. |
 | `permission` | Optional permission the plugin must hold. |
 | `verb` | Only for a permission that needs a click ticket. One of the permission's verbs, and it must be in the plugin's `scope` for that permission. Refused for any other permission. The host binds the click's ticket to it. Such an action also needs `min_role` `admin` and `mutating` true. |
