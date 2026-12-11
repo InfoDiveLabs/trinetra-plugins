@@ -178,7 +178,7 @@ func TestEndToEndSendsOnceAndSurvivesRestart(t *testing.T) {
 	if n := len(e2.h.Notified()); n != 0 {
 		t.Fatalf("restart re-sent a report that was already sent: %d", n)
 	}
-	if w, _ := e2.a.page(); !strings.Contains(w[0].Text.Text, "weekly report") {
+	if w, _ := e2.a.page(); !strings.Contains(w[1].Text.Text, "weekly report") {
 		t.Errorf("last report lost across a restart: %+v", w)
 	}
 }

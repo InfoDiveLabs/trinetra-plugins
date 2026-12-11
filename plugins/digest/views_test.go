@@ -25,14 +25,17 @@ func TestReportIsCode(t *testing.T) {
 	report := e.a.st.LastReport
 	e.a.mu.Unlock()
 	ws, state := e.a.page()
-	if state != "" || len(ws) != 2 {
+	if state != "" || len(ws) != 3 {
 		t.Fatalf("state %q widgets %+v", state, ws)
 	}
-	if ws[0].Kind != protocol.WidgetText || ws[0].Text.Format != "code" || ws[0].Text.Text != report || report == "" {
-		t.Errorf("report widget = %+v", ws[0])
+	if ws[0].Variant != "compact" || ws[0].Text == nil || ws[0].Text.Text != "Weekly, next report Tue 15 Dec 09:00 UTC. This report was sent Tue 8 Dec 10:00 UTC." {
+		t.Errorf("schedule line = %+v", ws[0])
 	}
-	if ws[1].Action == nil || ws[1].Action.Action != "send-now" || ws[1].Variant != "compact" {
-		t.Errorf("action widget = %+v", ws[1])
+	if ws[1].Kind != protocol.WidgetText || ws[1].Text.Format != "code" || ws[1].Text.Text != report || report == "" {
+		t.Errorf("report widget = %+v", ws[1])
+	}
+	if ws[2].Action == nil || ws[2].Action.Action != "send-now" || ws[2].Variant != "compact" {
+		t.Errorf("action widget = %+v", ws[2])
 	}
 	for _, w := range ws {
 		if w.Title == "Digest" || w.Title == "Last report" {
@@ -44,14 +47,17 @@ func TestReportIsCode(t *testing.T) {
 func TestNoReportYet(t *testing.T) {
 	e := newEnv(t, t.TempDir(), tue, weeklyTue)
 	ws, state := e.a.page()
-	if state != "" || len(ws) != 2 {
+	if state != "" || len(ws) != 3 {
 		t.Fatalf("state %q widgets %+v", state, ws)
 	}
-	if ws[0].Kind != protocol.WidgetText || ws[0].Variant != "compact" || ws[0].Text.Text != "No report has been sent yet." {
-		t.Errorf("empty text = %+v", ws[0])
+	if ws[0].Text == nil || ws[0].Text.Text != "Weekly, next report Tue 15 Dec 09:00 UTC." {
+		t.Errorf("schedule line = %+v", ws[0])
 	}
-	if ws[1].Action == nil || ws[1].Action.Action != "send-now" {
-		t.Errorf("action = %+v", ws[1])
+	if ws[1].Kind != protocol.WidgetText || ws[1].Variant != "compact" || ws[1].Text.Text != "No report has been sent yet." {
+		t.Errorf("empty text = %+v", ws[1])
+	}
+	if ws[2].Action == nil || ws[2].Action.Action != "send-now" {
+		t.Errorf("action = %+v", ws[2])
 	}
 }
 
@@ -66,7 +72,7 @@ func TestInvalidSettingsKeepReportAndAction(t *testing.T) {
 		t.Fatal("never degraded")
 	}
 	ws, state := e.a.page()
-	if state != "" || len(ws) != 3 {
+	if state != "" || len(ws) != 4 {
 		t.Fatalf("state %q widgets %+v", state, ws)
 	}
 	if ws[0].Kind != protocol.WidgetText || ws[0].Title != "Settings problem" || ws[0].Variant != "compact" {
@@ -75,11 +81,14 @@ func TestInvalidSettingsKeepReportAndAction(t *testing.T) {
 	if msg := ws[0].Text.Text; strings.Contains(msg, "map[") || !strings.HasPrefix(msg, "at: ") || !strings.Contains(msg, "; weekday: ") {
 		t.Errorf("message = %q", msg)
 	}
-	if ws[1].Text == nil || ws[1].Text.Format != "code" || ws[1].Text.Text == "" {
-		t.Errorf("report = %+v", ws[1])
+	if ws[1].Text == nil || ws[1].Text.Text != "This report was sent Tue 8 Dec 10:00 UTC." {
+		t.Errorf("with a settings problem the next report is not promised: %+v", ws[1])
 	}
-	if ws[2].Action == nil || ws[2].Action.Action != "send-now" {
-		t.Errorf("action = %+v", ws[2])
+	if ws[2].Text == nil || ws[2].Text.Format != "code" || ws[2].Text.Text == "" {
+		t.Errorf("report = %+v", ws[2])
+	}
+	if ws[3].Action == nil || ws[3].Action.Action != "send-now" {
+		t.Errorf("action = %+v", ws[3])
 	}
 }
 
