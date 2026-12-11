@@ -71,19 +71,23 @@ func sectionWidgets(r *Report) []pluginsdk.Widget {
 		out = append(out, pluginsdk.Grouped("charts", charts...)...)
 	}
 	if len(r.Events) > 0 {
-		lines := make([]string, len(r.Events))
-		for i, e := range r.Events {
-			lines[i] = fmt.Sprintf("%s %s at %s", e.Name, e.What, clock(e.At))
+		cols := []pluginsdk.Column{{Label: "Time", Mono: true}, {Label: "Container", Priority: "title"}, {Label: "Change", Wrap: true}}
+		cells := make([][]pluginsdk.Cell, 0, len(r.Events))
+		for i := len(r.Events) - 1; i >= 0; i-- {
+			e := r.Events[i]
+			cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(time.Unix(e.At, 0).UTC().Format("15:04:05")), pluginsdk.TextCell(e.Name), pluginsdk.TextCell(e.What)})
 		}
-		out = append(out, pluginsdk.Compact(pluginsdk.Text("Container changes", strings.Join(lines, "\n"))))
+		out = append(out, pluginsdk.TypedTable("Container changes", cols, cells))
 	}
-	note := "Fired " + clock(r.Fired) + "."
+	note := ""
 	if len(out) == 0 {
-		note += " Nothing moved by 3 or more robust deviations, and no container changed."
+		note = "Fired " + clock(r.Fired) + ". Nothing moved by 3 or more robust deviations, and no container changed."
 	}
 	if r.Skipped > 0 || r.Failed > 0 {
-		note += fmt.Sprintf(" %d left out by the %d series limit, %d could not be read.", r.Skipped, maxSeries, r.Failed)
+		note = strings.TrimSpace(note + fmt.Sprintf(" %d left out by the %d series limit, %d could not be read.", r.Skipped, maxSeries, r.Failed))
 	}
-	out = append(out, pluginsdk.Compact(pluginsdk.Text("Report", note)))
+	if note != "" {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Report", note)))
+	}
 	return out
 }

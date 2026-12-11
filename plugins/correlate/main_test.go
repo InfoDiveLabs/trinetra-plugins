@@ -119,7 +119,7 @@ func TestReportRanksTheSpikingSeries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Widgets) != 5 || res.Widgets[0].Kind != protocol.WidgetTable || res.Widgets[1].Kind != protocol.WidgetTimeseries || res.Widgets[3].Kind != protocol.WidgetText {
+	if len(res.Widgets) != 4 || res.Widgets[0].Kind != protocol.WidgetTable || res.Widgets[1].Kind != protocol.WidgetTimeseries || res.Widgets[3].Title != "Container changes" {
 		t.Fatalf("widgets = %+v", res.Widgets)
 	}
 	if s := res.Widgets[1].Timeseries.Series; len(s) != 1 || s[0].Metric != "docker:db:cpu" {
@@ -379,4 +379,17 @@ func TestNotifyOffDropsQueue(t *testing.T) {
 	e.now.Store(fire + afterSec + 200)
 	e.a.send = func(string, string, string) error { t.Error("sent while off"); return nil }
 	e.a.poll()
+}
+
+func TestFirstNonEmptyPollRecordsNoAppeared(t *testing.T) {
+	e := newEnv(t)
+	e.a.observeContainers(nil, fire-120)
+	e.a.observeContainers([]pluginsdk.ContainerView{{Name: "db", State: "running"}, {Name: "web", State: "running"}}, fire-60)
+	if ev := e.a.eventsAround(fire); len(ev) != 0 {
+		t.Fatalf("events = %+v", ev)
+	}
+	e.a.observeContainers([]pluginsdk.ContainerView{{Name: "db", State: "running"}, {Name: "web", State: "running"}, {Name: "new", State: "running"}}, fire-30)
+	if ev := e.a.eventsAround(fire); len(ev) != 1 || ev[0].Name != "new" {
+		t.Fatalf("events = %+v", ev)
+	}
 }

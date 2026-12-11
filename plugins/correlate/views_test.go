@@ -85,10 +85,13 @@ func TestAlertSectionForKnownAlert(t *testing.T) {
 		t.Errorf("charts = %d, want 4", charts)
 	}
 	ev, foot := ws[len(ws)-2], ws[len(ws)-1]
-	if ev.Kind != protocol.WidgetText || ev.Variant != "compact" || !strings.Contains(ev.Text.Text, "db") {
+	if ev.Kind != protocol.WidgetTable || ev.Title != "Container changes" || len(ev.Table.Cells) != 1 || ev.Table.Cells[0][1].Text != "db" || ev.Table.Cells[0][2].Text != "removed" {
 		t.Errorf("events widget = %+v", ev)
 	}
-	if !strings.Contains(foot.Text.Text, clock(fire)) || !strings.Contains(foot.Text.Text, "3 left out") {
+	if got := labels(ev.Table.Cols); got != "Time,Container,Change" {
+		t.Errorf("event columns = %s", got)
+	}
+	if strings.Contains(foot.Text.Text, "Fired") || !strings.Contains(foot.Text.Text, "3 left out") {
 		t.Errorf("footer = %q", foot.Text.Text)
 	}
 	for _, w := range ws {
@@ -105,7 +108,7 @@ func TestAlertSectionUsesNewestReportAndOmitsEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := renderSection(t, e, "k")
-	if len(ws) != 3 || ws[0].Kind != protocol.WidgetTable || ws[1].Kind != protocol.WidgetTimeseries || ws[2].Kind != protocol.WidgetText {
+	if len(ws) != 2 || ws[0].Kind != protocol.WidgetTable || ws[1].Kind != protocol.WidgetTimeseries {
 		t.Fatalf("widgets = %+v", ws)
 	}
 	if got := renderSection(t, e, "disk./.usage")[0].Table.Cells[0][0].Text; got != "disk:/" {
@@ -182,4 +185,25 @@ func TestAlertSectionSaysWhenTheReportKeepsFailing(t *testing.T) {
 		!strings.Contains(ws[0].Text.Text, "The report could not be built: ") || !strings.Contains(ws[0].Text.Text, "host snapshot unavailable") || !strings.Contains(ws[0].Text.Text, "retried every minute") {
 		t.Fatalf("widgets = %+v", ws)
 	}
+}
+
+func labels(cols []protocol.Column) string {
+	var l []string
+	for _, c := range cols {
+		l = append(l, c.Label)
+	}
+	return strings.Join(l, ",")
+}
+
+func TestContainerChangesNewestFirst(t *testing.T) {
+	r := &Report{Key: "k", Fired: fire, Events: []ContainerEvent{{Name: "a", At: fire - 60, What: "removed"}, {Name: "b", At: fire + 60, What: "removed"}}}
+	for _, w := range sectionWidgets(r) {
+		if w.Title == "Container changes" {
+			if w.Table.Cells[0][1].Text != "b" || w.Table.Cells[1][1].Text != "a" {
+				t.Fatalf("rows = %+v", w.Table.Cells)
+			}
+			return
+		}
+	}
+	t.Fatal("no container changes table")
 }

@@ -27,7 +27,7 @@ const (
 	reportsPerMin   = 2
 	eventSlackSec   = 60
 	maxEvents       = 500
-	maxReportEvents = 20
+	maxReportEvents = 8
 	shownMovers     = 8
 	shownCharts     = 4
 	dataDirEnv      = "TRINETRA_PLUGIN_DATA_DIR"
@@ -127,7 +127,7 @@ func (a *app) observeContainers(cs []pluginsdk.ContainerView, now int64) {
 	for _, c := range cs {
 		cur[c.Name] = c.State
 	}
-	if a.states != nil {
+	if len(a.states) > 0 {
 		for _, name := range sortedKeys(cur) {
 			old, was := a.states[name]
 			switch {
