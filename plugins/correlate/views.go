@@ -2,67 +2,76 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 )
 
-const emptyHint = "No reports yet. A report is written about 5 minutes after each new alert, once the 5 minutes after it can be compared with the 24 hours before."
+const pendingHint = "A report is prepared about 5 minutes after an alert fires."
 
 func clock(ts int64) string { return time.Unix(ts, 0).UTC().Format("2006-01-02 15:04:05 UTC") }
 
 func num(f float64) string { return fmt.Sprintf("%.4g", f) }
 
-// ReportsPage renders the nav page: notes, a list of reports and, for the newest ones, a chart of the top movers and a detail table.
-func ReportsPage(reports []Report, notes []string) []pluginsdk.Widget {
-	var out []pluginsdk.Widget
-	if len(notes) > 0 {
-		out = append(out, pluginsdk.Text("Problems", strings.Join(notes, "\n")))
+// alertSection returns the widgets for one alert key: its newest report, a pending note, or nothing.
+func (a *app) alertSection(key string) []pluginsdk.Widget {
+	if key == "" {
+		return nil
 	}
-	if len(reports) == 0 {
-		return append(out, pluginsdk.Text("Correlate", emptyHint))
-	}
-	rows := make([][]string, 0, len(reports))
-	for _, r := range reports {
-		top := "none moved"
-		if len(r.Movers) > 0 {
-			top = r.Movers[0].Metric
+	for _, r := range a.reports.All() {
+		if r.Key == key {
+			return sectionWidgets(&r)
 		}
-		rows = append(rows, []string{clock(r.Fired), r.Key, r.Severity, top, fmt.Sprint(len(r.Movers)), fmt.Sprint(len(r.Events))})
 	}
-	out = append(out, pluginsdk.Table("Recent alerts", []string{"Fired", "Alert", "Severity", "Top mover", "Movers", "Container events"}, rows))
-	for i, r := range reports {
-		if i == shownReports {
-			break
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, p := range a.pending {
+		if p.alert.Key == key {
+			return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Report", pendingHint))}
 		}
-		out = append(out, detail(r)...)
 	}
-	return out
+	return nil
 }
 
-func detail(r Report) []pluginsdk.Widget {
-	title := fmt.Sprintf("%s at %s", r.Key, clock(r.Fired))
+// sectionWidgets renders a report as a top-movers table, charts and the container changes.
+func sectionWidgets(r *Report) []pluginsdk.Widget {
 	var out []pluginsdk.Widget
 	if len(r.Movers) > 0 {
-		refs := make([]pluginsdk.SeriesRef, len(r.Movers))
-		for i, m := range r.Movers {
-			refs[i] = pluginsdk.SeriesRef{Metric: m.Metric, Label: m.Metric}
+		cols := []pluginsdk.Column{
+			{Label: "Series", Priority: "title"},
+			{Label: "Before", Align: "end"},
+			{Label: "After", Align: "end"},
+			{Label: "Change", Align: "end"},
 		}
-		out = append(out, pluginsdk.Timeseries("Top movers: "+title, "", refs...))
+		var cells [][]pluginsdk.Cell
+		var charts []pluginsdk.Widget
+		for i, m := range r.Movers {
+			if i == shownMovers {
+				break
+			}
+			change := pluginsdk.BadgeCell(fmt.Sprintf("up z %.1f", m.Z), "warn")
+			if m.Peak < m.Baseline {
+				change = pluginsdk.BadgeCell(fmt.Sprintf("down z %.1f", math.Abs(m.Z)), "ok")
+			}
+			cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(m.Metric), pluginsdk.TextCell(num(m.Baseline)), pluginsdk.TextCell(num(m.Peak)), change})
+			if i < shownCharts {
+				charts = append(charts, pluginsdk.Timeseries(m.Metric, "", pluginsdk.SeriesRef{Metric: m.Metric, Label: m.Metric}))
+			}
+		}
+		out = append(out, pluginsdk.TypedTable("Top movers", cols, cells))
+		out = append(out, pluginsdk.Grouped("charts", charts...)...)
 	}
-	var rows [][]string
-	for _, m := range r.Movers {
-		rows = append(rows, []string{"series", m.Metric, fmt.Sprintf("z %+.1f, usual %s, peak %s at %s", m.Z, num(m.Baseline), num(m.Peak), clock(m.At))})
+	if len(r.Events) > 0 {
+		lines := make([]string, len(r.Events))
+		for i, e := range r.Events {
+			lines[i] = fmt.Sprintf("%s %s at %s", e.Name, e.What, clock(e.At))
+		}
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Container changes", strings.Join(lines, "\n"))))
 	}
-	for _, e := range r.Events {
-		rows = append(rows, []string{"container", e.Name, e.What + " at " + clock(e.At)})
+	if len(out) == 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Report", "Nothing moved by 3 or more robust deviations, and no container changed.")))
 	}
-	if len(rows) == 0 {
-		rows = [][]string{{"-", "-", "nothing moved by 3 or more robust deviations, no container changes"}}
-	}
-	if r.Skipped > 0 || r.Failed > 0 {
-		rows = append(rows, []string{"note", fmt.Sprintf("%d examined", r.Examined), fmt.Sprintf("%d left out by the %d series limit, %d could not be read", r.Skipped, maxSeries, r.Failed)})
-	}
-	return append(out, pluginsdk.Table("Details: "+title, []string{"Kind", "Name", "What changed"}, rows))
+	return out
 }

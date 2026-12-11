@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "correlate",
   "name": "Correlate",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "When an alert fires, shows which local metrics and containers changed around that time.",
-  "host_api": "^1.1",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["alerts.read", "metrics.read", "docker.read", "notify.send"],
   "permission_reasons": {
     "alerts.read": "Reads active alerts to find when one fired and which alert to explain.",
@@ -30,7 +31,7 @@
   },
   "contributes": {
     "slots": [
-      {"slot": "nav.page", "id": "reports", "title": "Correlate", "min_role": "viewer"},
+      {"slot": "alert.section", "id": "changed", "title": "What changed", "min_role": "viewer", "order": 20},
       {"slot": "settings.form", "id": "settings", "title": "Correlate settings", "min_role": "admin"}
     ]
   }

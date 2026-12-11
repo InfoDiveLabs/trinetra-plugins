@@ -2,4 +2,4 @@ module github.com/InfoDiveLabs/trinetra-plugins/plugins/correlate
 
 go 1.27.5
 
-require github.com/InfoDiveLabs/trinetra/sdk v0.1.0
+require github.com/InfoDiveLabs/trinetra/sdk v0.4.0

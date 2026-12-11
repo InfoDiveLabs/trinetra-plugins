@@ -28,7 +28,8 @@ const (
 	eventSlackSec   = 60
 	maxEvents       = 500
 	maxReportEvents = 20
-	shownReports    = 8
+	shownMovers     = 8
+	shownCharts     = 4
 	dataDirEnv      = "TRINETRA_PLUGIN_DATA_DIR"
 	notifyGap       = time.Minute
 	notifyPerHour   = 6
@@ -73,8 +74,8 @@ func newApp(dir string) *app {
 	if err != nil {
 		a.problems["store"] = err.Error()
 	}
-	a.p.HandleSlot("reports", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return ReportsPage(a.reports.All(), a.notes()), nil
+	a.p.HandleSlot("changed", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
+		return a.alertSection(req.Context.Params["alert"]), nil
 	})
 	return a
 }
@@ -89,16 +90,6 @@ func (a *app) setProblem(kind string, err error) {
 		return
 	}
 	a.problems[kind] = fmt.Sprintf("%s: %v", kind, err)
-}
-
-func (a *app) notes() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var out []string
-	for _, k := range sortedKeys(a.problems) {
-		out = append(out, a.problems[k])
-	}
-	return out
 }
 
 func sortedKeys(m map[string]string) []string {

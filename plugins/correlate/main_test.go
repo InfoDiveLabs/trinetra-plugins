@@ -41,15 +41,15 @@ func TestManifestValid(t *testing.T) {
 			t.Fatalf("unexpected permission %q", p)
 		}
 	}
-	if m.HostAPI != "^1.1" {
-		t.Errorf("host_api %q", m.HostAPI)
+	if m.HostAPI != "^1.5" || m.MinTrinetra != "0.8.0-beta.3" || m.Version != "0.3.0" {
+		t.Errorf("host_api %q min %q version %q", m.HostAPI, m.MinTrinetra, m.Version)
 	}
 	vals := manifest.WithDefaults(m.ConfigSchema, nil)
 	if string(vals["notify"]) != "false" {
 		t.Errorf("notify default %q", vals["notify"])
 	}
-	if _, ok := m.SlotDecl(manifest.SlotNavPage, "reports"); !ok {
-		t.Error("nav.page/reports missing")
+	if _, ok := m.SlotDecl(manifest.SlotAlertSection, "changed"); !ok {
+		t.Error("alert.section/changed missing")
 	}
 }
 
@@ -115,14 +115,14 @@ func TestReportRanksTheSpikingSeries(t *testing.T) {
 		t.Errorf("status = %+v", st)
 	}
 
-	res, err := e.h.Render("reports", protocol.SlotContext{})
+	res, err := e.h.Render("changed", protocol.SlotContext{Params: map[string]string{"alert": "cpu"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Widgets) != 3 || res.Widgets[0].Kind != protocol.WidgetTable || res.Widgets[1].Kind != protocol.WidgetTimeseries || res.Widgets[2].Kind != protocol.WidgetTable {
+	if len(res.Widgets) != 4 || res.Widgets[0].Kind != protocol.WidgetTable || res.Widgets[1].Kind != protocol.WidgetTimeseries || res.Widgets[3].Kind != protocol.WidgetText {
 		t.Fatalf("widgets = %+v", res.Widgets)
 	}
-	if s := res.Widgets[1].Timeseries.Series; len(s) != 2 || s[0].Metric != "docker:db:cpu" {
+	if s := res.Widgets[1].Timeseries.Series; len(s) != 1 || s[0].Metric != "docker:db:cpu" {
 		t.Fatalf("chart series = %+v", s)
 	}
 }
@@ -238,14 +238,6 @@ func TestGarbageReportsFileIsReportedNotFatal(t *testing.T) {
 	}
 }
 
-func TestEmptyPageHint(t *testing.T) {
-	e := newEnv(t)
-	res, err := e.h.Render("reports", protocol.SlotContext{})
-	if err != nil || len(res.Widgets) != 1 || res.Widgets[0].Kind != protocol.WidgetText {
-		t.Fatalf("widgets = %+v err=%v", res.Widgets, err)
-	}
-}
-
 func (e *env) fireAndBuild(alerts ...pluginsdk.AlertRecord) {
 	e.a.poll()
 	e.h.SetActiveAlerts(alerts)
@@ -291,7 +283,7 @@ func TestNotifySendsSummary(t *testing.T) {
 	if n.Title != "What changed: CPU high" || n.Severity != "critical" {
 		t.Fatalf("%+v", n)
 	}
-	for _, want := range []string{"docker:db:cpu", "cpu", "db: state running to exited", "Correlate"} {
+	for _, want := range []string{"docker:db:cpu", "cpu", "db: state running to exited", "alert's detail"} {
 		if !strings.Contains(n.Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, n.Body)
 		}
