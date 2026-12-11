@@ -98,7 +98,11 @@ func readFailures(rows []Row) (pluginsdk.Widget, bool) {
 	if n == 0 {
 		return pluginsdk.Widget{}, false
 	}
-	return pluginsdk.Compact(pluginsdk.Text("History unavailable", fmt.Sprintf("Could not read history for %d resources", n))), true
+	noun := "resources"
+	if n == 1 {
+		noun = "resource"
+	}
+	return pluginsdk.Compact(pluginsdk.Text("History unavailable", fmt.Sprintf("Could not read history for %d %s", n, noun))), true
 }
 
 // CapacityPage renders the nav page: one table row per resource.

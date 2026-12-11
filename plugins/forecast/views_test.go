@@ -122,13 +122,12 @@ func TestHistoryReadFailed(t *testing.T) {
 	if len(ws) != 1 || ws[0].Text == nil || ws[0].Text.Text != "Could not read history for 2 resources" {
 		t.Fatalf("panel = %+v", ws)
 	}
-	for _, w := range Overview([]Row{bad, fillRow("Root", 5)}, 14) {
-		if w.Text != nil && strings.Contains(w.Text.Text, "No resource is filling up") {
-			t.Fatal("claims nothing fills")
-		}
+	mixed := Overview([]Row{bad, fillRow("Root", 5)}, 14)
+	if len(mixed) != 3 || mixed[0].Kind != protocol.WidgetStat || mixed[2].Text == nil || mixed[2].Text.Text != "Could not read history for 1 resource" {
+		t.Fatalf("mixed panel = %+v", mixed)
 	}
 	pg := CapacityPage([]Row{bad}, 14)
-	if len(pg) != 3 || pg[1].Text.Text != "Could not read history for 1 resources" {
+	if len(pg) != 3 || pg[1].Text.Text != "Could not read history for 1 resource" {
 		t.Fatalf("page = %+v", pg)
 	}
 	row := pg[2].Table.Cells[0]
