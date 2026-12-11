@@ -56,6 +56,7 @@ func Page(items []Item, nodes []pluginsdk.NodeSummary, fleetErr string, problems
 		{Label: "Cost", Align: "end", Mono: true},
 		{Label: "Renews", Align: "end"},
 		pluginsdk.Col("Status"),
+		{Label: "Provider", Priority: "low"},
 		{Label: "Note", Wrap: true, Priority: "low"},
 	}
 	cells := make([][]protocol.Cell, 0, len(items))
@@ -71,7 +72,7 @@ func Page(items []Item, nodes []pluginsdk.NodeSummary, fleetErr string, problems
 		if it.HasRenewal() {
 			renews = pluginsdk.TextCell(it.Renews.Format("2006-01-02"))
 		}
-		cells = append(cells, []protocol.Cell{name, cost, renews, statusCell(it, now, warn), textOrEmpty(it.Note)})
+		cells = append(cells, []protocol.Cell{name, cost, renews, statusCell(it, now, warn), textOrEmpty(it.Provider), textOrEmpty(it.Note)})
 	}
 	group := []pluginsdk.Widget{pluginsdk.TypedTable("", cols, cells)}
 	var kv []protocol.KV

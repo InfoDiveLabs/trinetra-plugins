@@ -179,11 +179,11 @@ func dueAlerts(items []Item, now time.Time, warn int) map[string]due {
 		var title string
 		switch {
 		case days < 0:
-			title = fmt.Sprintf("%s renewal is overdue by %d days", it.Name, -days)
+			title = fmt.Sprintf("%s renewal is overdue by %d %s", it.Name, -days, dayWord(-days))
 		case days == 0:
 			title = it.Name + " renews today"
 		default:
-			title = fmt.Sprintf("%s renews in %d days", it.Name, days)
+			title = fmt.Sprintf("%s renews in %d %s", it.Name, days, dayWord(days))
 		}
 		body := "Renewal date " + it.Renews.Format("2006-01-02")
 		if it.Provider != "" {
@@ -251,4 +251,11 @@ func main() {
 	if err := newApp().run(ctx); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func dayWord(n int) string {
+	if n == 1 {
+		return "day"
+	}
+	return "days"
 }

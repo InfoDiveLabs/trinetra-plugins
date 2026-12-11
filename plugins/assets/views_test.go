@@ -16,7 +16,7 @@ func dayAt(off int) string { return viewNow.AddDate(0, 0, off).Format("2006-01-0
 
 func TestAssetsTable(t *testing.T) {
 	items := mustItems(t,
-		"alpha cost=10EUR/month renews="+dayAt(5)+` note="primary"`,
+		"alpha cost=10EUR/month renews="+dayAt(5)+` provider="Hetzner" note="primary"`,
 		"beta cost=120EUR/year renews="+dayAt(60),
 		"gamma cost=$4/month renews="+dayAt(-2),
 		"delta cost=3USD/month",
@@ -34,12 +34,12 @@ func TestAssetsTable(t *testing.T) {
 		}
 	}
 	tbl := ws[0].Table
-	if tbl == nil || len(tbl.Cols) != 5 || len(tbl.Cells) != 6 {
+	if tbl == nil || len(tbl.Cols) != 6 || len(tbl.Cells) != 6 {
 		t.Fatalf("table %+v", tbl)
 	}
 	c := tbl.Cols
 	if c[0].Label != "Item" || c[0].Priority != "title" || c[1].Label != "Cost" || c[1].Align != "end" || !c[1].Mono ||
-		c[2].Label != "Renews" || c[2].Align != "end" || c[3].Label != "Status" || c[4].Label != "Note" || !c[4].Wrap || c[4].Priority != "low" {
+		c[2].Label != "Renews" || c[2].Align != "end" || c[3].Label != "Status" || c[4].Label != "Provider" || c[4].Priority != "low" || c[5].Label != "Note" || !c[5].Wrap || c[5].Priority != "low" {
 		t.Errorf("columns %+v", c)
 	}
 	for _, col := range c {
@@ -54,7 +54,7 @@ func TestAssetsTable(t *testing.T) {
 	if rows[2][0].Href != "" || rows[4][0].Href != "" {
 		t.Errorf("non-node linked: %+v %+v", rows[2][0], rows[4][0])
 	}
-	if rows[0][1].Text != "10.00 EUR/month" || rows[0][2].Text != dayAt(5) || rows[0][4].Text != "primary" {
+	if rows[0][1].Text != "10.00 EUR/month" || rows[0][2].Text != dayAt(5) || rows[0][4].Text != "Hetzner" || rows[0][5].Text != "primary" {
 		t.Errorf("alpha = %+v", rows[0])
 	}
 	wantStatus := []protocol.Cell{
@@ -66,7 +66,7 @@ func TestAssetsTable(t *testing.T) {
 			t.Errorf("row %d status = %+v, want %+v", i, rows[i][3], w)
 		}
 	}
-	if !rows[3][2].Empty || !rows[4][1].Empty || !rows[4][4].Empty || !rows[5][1].Empty {
+	if !rows[3][2].Empty || !rows[4][1].Empty || !rows[4][4].Empty || !rows[4][5].Empty || !rows[5][1].Empty {
 		t.Errorf("missing values not empty: %+v %+v", rows[3], rows[4])
 	}
 	kv := ws[1].KV
@@ -125,5 +125,11 @@ func TestAssetsTableHasNoTitle(t *testing.T) {
 	ws, _ := Page(mustItems(t, "a cost=5EUR/month"), nil, "", nil, viewNow, 14)
 	if ws[0].Title != "" {
 		t.Errorf("table title %q", ws[0].Title)
+	}
+}
+
+func TestDayWordIsSingularForOne(t *testing.T) {
+	if dayWord(1) != "day" || dayWord(2) != "days" || dayWord(0) != "days" {
+		t.Error("dayWord")
 	}
 }
