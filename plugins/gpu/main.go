@@ -168,7 +168,7 @@ func (a *app) publish(gpus []GPU) {
 		a.warnedRej = true
 		a.mu.Unlock()
 		if first {
-			a.p.Logf("warn", "host rejected series %s", strings.Join(resp.Rejected, ", "))
+			a.p.Logf("error", "host rejected series %s", strings.Join(resp.Rejected, ", "))
 		}
 	}
 }

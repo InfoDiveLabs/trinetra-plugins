@@ -118,12 +118,12 @@ func TestAgainstFakeHost(t *testing.T) {
 			merged[k] = v
 		}
 	}
-	for _, k := range []string{"gpu.0.util_pct", "gpu.0.mem_pct", "gpu.0.temp_c", "gpu.0.power_w", "gpu.1.temp_c", "gpu.amd0.util_pct", "gpu.amd0.power_w"} {
+	for _, k := range []string{"0.util_pct", "0.mem_pct", "0.temp_c", "0.power_w", "1.temp_c", "amd0.util_pct", "amd0.power_w"} {
 		if _, ok := merged[k]; !ok {
 			t.Errorf("series %s not published; got %v", k, merged)
 		}
 	}
-	if _, ok := merged["gpu.1.power_w"]; ok {
+	if _, ok := merged["1.power_w"]; ok {
 		t.Error("N/A power must not be published")
 	}
 	if st := h.Status(); st.State != "ok" || !strings.Contains(st.Message, "4 GPUs") {
@@ -174,7 +174,7 @@ func TestDegradedOnExecFailureThenRecovers(t *testing.T) {
 	if st.State != "degraded" || !strings.Contains(st.Message, "nvidia-smi failed") {
 		t.Fatalf("status = %+v", st)
 	}
-	if _, ok := mergedMetric(h, "gpu.amd0.util_pct"); !ok {
+	if _, ok := mergedMetric(h, "amd0.util_pct"); !ok {
 		t.Error("AMD must still be published while nvidia-smi fails")
 	}
 	e.set(fixture(t, "nvidia_1gpu.csv"), nil)
@@ -233,4 +233,22 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestRejectedSeriesLoggedAsError(t *testing.T) {
+	e := &env{out: fixture(t, "nvidia_2gpu_na.csv")}
+	h := pluginsdktest.New(t, "gpu", perms, map[string]any{"interval": "1h", "temp_warn": 85})
+	h.SetSeriesCap(1)
+	a := newApp(e.sources())
+	h.Start(a.p)
+	t.Cleanup(a.stop)
+	waitFor(t, "first poll", func() bool { return len(h.Published()) > 0 })
+	waitFor(t, "rejection log", func() bool {
+		for _, l := range h.Logs() {
+			if strings.HasPrefix(l.Message, "host rejected series") {
+				return l.Level == "error"
+			}
+		}
+		return false
+	})
 }

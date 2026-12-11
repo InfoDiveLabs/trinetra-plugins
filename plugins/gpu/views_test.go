@@ -36,7 +36,7 @@ func TestGPUWidgetsUntitled(t *testing.T) {
 		t.Fatalf("table = %+v", tbl)
 	}
 	row := tbl.Cells[0]
-	if row[2].Meter == nil || *row[2].Meter != 0.4 || row[3].Meter == nil || *row[3].Meter != 0.5 {
+	if row[1].Meter == nil || *row[1].Meter != 0.4 || row[2].Meter == nil || *row[2].Meter != 0.5 {
 		t.Fatalf("meters = %+v %+v", row[2], row[3])
 	}
 	if tbl.Cols[4].Align != "end" || row[4].Tone != "warn" || row[4].Text != "90 °C" {
@@ -77,10 +77,10 @@ func TestMeterClamped(t *testing.T) {
 				}
 			}
 		}
-		if m := w.Table.Cells[0][2].Meter; m == nil || *m != 1 {
+		if m := w.Table.Cells[0][1].Meter; m == nil || *m != 1 {
 			t.Fatalf("util meter = %v", m)
 		}
-		if m := w.Table.Cells[1][2].Meter; m == nil || *m != 0 {
+		if m := w.Table.Cells[1][1].Meter; m == nil || *m != 0 {
 			t.Fatalf("negative util meter = %v", m)
 		}
 	}

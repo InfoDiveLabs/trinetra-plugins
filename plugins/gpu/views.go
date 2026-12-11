@@ -30,7 +30,23 @@ func memCell(g GPU) protocol.Cell {
 	if !ok {
 		return pluginsdk.EmptyCell()
 	}
-	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%% (%.0f of %.0f MB)", p, *g.MemUsedMB, *g.MemTotalMB), clamp01(p/100), "")
+	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%%", p), clamp01(p/100), "")
+}
+
+func memUsedCell(g GPU) protocol.Cell {
+	if _, ok := g.MemPct(); !ok {
+		return pluginsdk.EmptyCell()
+	}
+	c := pluginsdk.TextCell(fmt.Sprintf("%.1f of %.1f GiB", *g.MemUsedMB/1024, *g.MemTotalMB/1024))
+	c.Tone = "muted"
+	return c
+}
+
+func cardTitle(g GPU) string {
+	if g.Name == "" {
+		return "GPU " + g.ID
+	}
+	return "GPU " + g.ID + " · " + g.Name
 }
 
 func readingCell(p *float64, f, u, tone string) protocol.Cell {
@@ -60,7 +76,7 @@ func chart(title, unitName, metric string, gpus []GPU, has func(GPU) bool) plugi
 			break
 		}
 		if has(g) {
-			refs = append(refs, pluginsdk.Series("gpu."+g.ID+"."+metric, g.ID))
+			refs = append(refs, pluginsdk.Series(g.ID+"."+metric, "GPU "+g.ID))
 		}
 	}
 	return pluginsdk.Timeseries(title, unitName, refs...)
@@ -74,9 +90,9 @@ func sectionWidgets(v View, warn float64) []pluginsdk.Widget {
 	}
 	cols := []pluginsdk.Column{
 		{Label: "GPU", Priority: "title"},
-		{Label: "Name", Priority: "low"},
 		{Label: "Utilisation"},
 		{Label: "Memory"},
+		{Label: "Memory used", Align: "end", Priority: "low"},
 		{Label: "Temperature", Align: "end"},
 		{Label: "Power", Align: "end"},
 		{Label: "Frequency", Align: "end", Priority: "low"},
@@ -87,11 +103,7 @@ func sectionWidgets(v View, warn float64) []pluginsdk.Widget {
 		if g.TempC != nil && *g.TempC >= warn {
 			tone = "warn"
 		}
-		name := pluginsdk.EmptyCell()
-		if g.Name != "" {
-			name = pluginsdk.TextCell(g.Name)
-		}
-		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(g.ID), name, utilCell(g.Util), memCell(g),
+		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(cardTitle(g)), utilCell(g.Util), memCell(g), memUsedCell(g),
 			readingCell(g.TempC, "%.0f", " °C", tone), readingCell(g.PowerW, "%.0f", " W", ""), readingCell(g.FreqMHz, "%.0f", " MHz", "")})
 	}
 	out = append(out, pluginsdk.TypedTable("Cards", cols, cells))
@@ -119,12 +131,12 @@ func panelWidgets(v View, warn float64) []pluginsdk.Widget {
 	out = append(out, pluginsdk.Stat("Cards", fmt.Sprint(len(v.GPUs)), ""))
 	if busy != nil {
 		w := pluginsdk.Stat("Busiest", fmt.Sprintf("%.0f", *busy.Util), "%")
-		w.Stat.Hint = busy.ID
+		w.Stat.Hint = "GPU " + busy.ID
 		out = append(out, w)
 	}
 	if hot != nil {
 		w := pluginsdk.Stat("Hottest", fmt.Sprintf("%.0f", *hot.TempC), "°C")
-		w.Stat.Hint = hot.ID
+		w.Stat.Hint = "GPU " + hot.ID
 		tone := "ok"
 		if *hot.TempC >= warn {
 			tone = "warn"

@@ -50,10 +50,10 @@ func (g GPU) MemPct() (float64, bool) {
 	return *g.MemUsedMB / *g.MemTotalMB * 100, true
 }
 
-// Series returns the metrics this GPU publishes, named gpu.<id>.<metric>.
+// Series returns the metrics this GPU publishes, named <id>.<metric>; the host adds the plugin prefix.
 func (g GPU) Series() map[string]float64 {
 	m := map[string]float64{}
-	p := "gpu." + g.ID + "."
+	p := g.ID + "."
 	if g.Util != nil {
 		m[p+"util_pct"] = *g.Util
 	}

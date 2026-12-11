@@ -35,11 +35,11 @@ At most 16 GPUs are tracked, each with at most 5 series, so the plugin stays und
 
 The index is the `nvidia-smi` index for NVIDIA cards (`0`, `1`), and the kernel card number with a vendor prefix for the others (`amd0`, `intel0`, from `card0`). It stays stable as long as the kernel numbers the cards the same way.
 
-- `gpu.<idx>.util_pct`: NVIDIA and AMD.
-- `gpu.<idx>.mem_pct`: used memory in percent, when the total is known.
-- `gpu.<idx>.temp_c`
-- `gpu.<idx>.power_w`
-- `gpu.<idx>.freq_mhz`: Intel only.
+- `plugin.gpu.<idx>.util_pct`: NVIDIA and AMD.
+- `plugin.gpu.<idx>.mem_pct`: used memory in percent, when the total is known.
+- `plugin.gpu.<idx>.temp_c`
+- `plugin.gpu.<idx>.power_w`
+- `plugin.gpu.<idx>.freq_mhz`: Intel only.
 
 A value a card does not report is not published.
 
