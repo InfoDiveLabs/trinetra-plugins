@@ -143,7 +143,8 @@ func act(p *pluginsdk.Plugin, rec *recentLog, verb string, req protocol.ActionRe
 	}
 	cs, err := p.Containers()
 	if err != nil {
-		return protocol.ActionResult{Message: err.Error()}
+		p.Logf("warn", "list containers: %v", err)
+		return protocol.ActionResult{Message: "Could not read the container list. Check that Docker is running, then try again."}
 	}
 	i := slices.IndexFunc(cs, func(c protocol.ContainerView) bool { return c.Name == name })
 	if i < 0 {
@@ -164,11 +165,7 @@ func act(p *pluginsdk.Plugin, rec *recentLog, verb string, req protocol.ActionRe
 		return protocol.ActionResult{OK: true, Message: map[string]string{"start": "Started ", "stop": "Stopped ", "restart": "Restarted "}[verb] + name + "."}
 	}
 	rec.add(entry{at: now(), container: name, verb: verb, user: req.User.Name, plugin: pluginID, job: resp.Job, result: protocol.JobRunning})
-	msg := "Stopping " + name + "…"
-	if verb == "restart" {
-		msg = "Restarting " + name + "…"
-	}
-	return protocol.ActionResult{OK: true, Message: msg}
+	return protocol.ActionResult{OK: true, Message: map[string]string{"stop": "Stopped ", "restart": "Restarted "}[verb] + name + ". The container list updates within a minute."}
 }
 
 func main() {
