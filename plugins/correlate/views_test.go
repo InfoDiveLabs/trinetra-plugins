@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/manifest"
+	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
@@ -20,7 +21,7 @@ func sectionEnv(t *testing.T) *env {
 		movers = append(movers, Mover{Metric: "net:eth0:rx", Z: 3.5, Baseline: 1, Peak: 2, At: fire})
 	}
 	old := Report{Key: "disk./.usage", Fired: fire - 900, Movers: []Mover{{Metric: "cpu", Z: 5, Baseline: 1, Peak: 2}}}
-	cur := Report{Key: "disk./.usage", Fired: fire, Movers: movers, Events: []ContainerEvent{{Name: "db", At: fire + 5, What: "removed"}}}
+	cur := Report{Key: "disk./.usage", Fired: fire, Skipped: 3, Movers: movers, Events: []ContainerEvent{{Name: "db", At: fire + 5, What: "removed"}}}
 	for _, r := range []Report{old, cur} {
 		if err := e.a.reports.Add(r); err != nil {
 			t.Fatal(err)
@@ -79,9 +80,15 @@ func TestAlertSectionForKnownAlert(t *testing.T) {
 	if charts == 0 {
 		t.Error("no charts")
 	}
-	last := ws[len(ws)-1]
-	if last.Kind != protocol.WidgetText || last.Variant != "compact" || !strings.Contains(last.Text.Text, "db") {
-		t.Errorf("last widget = %+v", last)
+	if charts != 4 {
+		t.Errorf("charts = %d, want 4", charts)
+	}
+	ev, foot := ws[len(ws)-2], ws[len(ws)-1]
+	if ev.Kind != protocol.WidgetText || ev.Variant != "compact" || !strings.Contains(ev.Text.Text, "db") {
+		t.Errorf("events widget = %+v", ev)
+	}
+	if !strings.Contains(foot.Text.Text, clock(fire)) || !strings.Contains(foot.Text.Text, "3 left out") {
+		t.Errorf("footer = %q", foot.Text.Text)
 	}
 	for _, w := range ws {
 		if w.Title == "What changed" || w.Title == "Correlate" {
@@ -97,7 +104,7 @@ func TestAlertSectionUsesNewestReportAndOmitsEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := renderSection(t, e, "k")
-	if len(ws) != 2 || ws[0].Kind != protocol.WidgetTable || ws[1].Kind != protocol.WidgetTimeseries {
+	if len(ws) != 3 || ws[0].Kind != protocol.WidgetTable || ws[1].Kind != protocol.WidgetTimeseries || ws[2].Kind != protocol.WidgetText {
 		t.Fatalf("widgets = %+v", ws)
 	}
 	if got := renderSection(t, e, "disk./.usage")[0].Table.Cells[0][0].Text; got != "disk:/" {
@@ -116,8 +123,9 @@ func TestAlertSectionEmpty(t *testing.T) {
 	if err != nil || len(res.Widgets) != 0 {
 		t.Errorf("no params: %+v %v", res.Widgets, err)
 	}
-	e.a.pending = append(e.a.pending, pendingAlert{due: fire + afterSec})
-	e.a.pending[0].alert.Key = "young"
+	e.a.mu.Lock()
+	e.a.pending = append(e.a.pending, pendingAlert{alert: pluginsdk.AlertRecord{Key: "young", Time: fire}, due: fire + afterSec})
+	e.a.mu.Unlock()
 	ws := renderSection(t, e, "young")
 	if len(ws) != 1 || ws[0].Kind != protocol.WidgetText || ws[0].Text.Text != "A report is prepared about 5 minutes after an alert fires." {
 		t.Errorf("pending = %+v", ws)
@@ -130,7 +138,18 @@ func TestAlertSectionNoMoversNoEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := renderSection(t, e, "quiet")
-	if len(ws) != 1 || ws[0].Kind != protocol.WidgetText {
+	if len(ws) != 1 || ws[0].Kind != protocol.WidgetText || !strings.Contains(ws[0].Text.Text, "Nothing moved") {
+		t.Fatalf("widgets = %+v", ws)
+	}
+}
+
+func TestAlertSectionRefiredShowsPendingNotOldReport(t *testing.T) {
+	e := sectionEnv(t)
+	e.a.mu.Lock()
+	e.a.pending = append(e.a.pending, pendingAlert{alert: pluginsdk.AlertRecord{Key: "disk./.usage", Time: fire + 3600}, due: fire + 3600 + afterSec})
+	e.a.mu.Unlock()
+	ws := renderSection(t, e, "disk./.usage")
+	if len(ws) != 1 || ws[0].Text == nil || ws[0].Text.Text != pendingHint {
 		t.Fatalf("widgets = %+v", ws)
 	}
 }

@@ -20,16 +20,17 @@ func (a *app) alertSection(key string) []pluginsdk.Widget {
 	if key == "" {
 		return nil
 	}
+	a.mu.Lock()
+	for _, p := range a.pending {
+		if p.alert.Key == key {
+			a.mu.Unlock()
+			return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Report", pendingHint))}
+		}
+	}
+	a.mu.Unlock()
 	for _, r := range a.reports.All() {
 		if r.Key == key {
 			return sectionWidgets(&r)
-		}
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, p := range a.pending {
-		if p.alert.Key == key {
-			return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Report", pendingHint))}
 		}
 	}
 	return nil
@@ -70,8 +71,13 @@ func sectionWidgets(r *Report) []pluginsdk.Widget {
 		}
 		out = append(out, pluginsdk.Compact(pluginsdk.Text("Container changes", strings.Join(lines, "\n"))))
 	}
+	note := "Fired " + clock(r.Fired) + "."
 	if len(out) == 0 {
-		out = append(out, pluginsdk.Compact(pluginsdk.Text("Report", "Nothing moved by 3 or more robust deviations, and no container changed.")))
+		note += " Nothing moved by 3 or more robust deviations, and no container changed."
 	}
+	if r.Skipped > 0 || r.Failed > 0 {
+		note += fmt.Sprintf(" %d left out by the %d series limit, %d could not be read.", r.Skipped, maxSeries, r.Failed)
+	}
+	out = append(out, pluginsdk.Compact(pluginsdk.Text("Report", note)))
 	return out
 }

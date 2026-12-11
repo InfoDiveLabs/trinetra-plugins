@@ -119,7 +119,7 @@ func TestReportRanksTheSpikingSeries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Widgets) != 4 || res.Widgets[0].Kind != protocol.WidgetTable || res.Widgets[1].Kind != protocol.WidgetTimeseries || res.Widgets[3].Kind != protocol.WidgetText {
+	if len(res.Widgets) != 5 || res.Widgets[0].Kind != protocol.WidgetTable || res.Widgets[1].Kind != protocol.WidgetTimeseries || res.Widgets[3].Kind != protocol.WidgetText {
 		t.Fatalf("widgets = %+v", res.Widgets)
 	}
 	if s := res.Widgets[1].Timeseries.Series; len(s) != 1 || s[0].Metric != "docker:db:cpu" {
