@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/signal"
 	"regexp"
@@ -27,8 +28,10 @@ const (
 	maxLabels             = 10
 	maxLabelBytes         = 50
 
-	repoMsg   = "use owner/repo, for example acme/infra"
-	labelsMsg = "up to 10 labels separated by commas; letters, digits, spaces and . _ : / - only"
+	repoMsg         = "use owner/repo, for example acme/infra"
+	trinetraRepoMsg = "own_repo cannot be InfoDiveLabs/trinetra: Trinetra bugs always get the redacted draft"
+	ownRepoOffNote  = "Own-repository drafts are off: own_repo names InfoDiveLabs/trinetra, which only gets redacted drafts."
+	labelsMsg       = "up to 10 labels separated by commas; letters, digits, spaces and . _ : / - only"
 )
 
 var (
@@ -38,16 +41,54 @@ var (
 
 type settings struct {
 	ownRepo        string
+	ownRepoOff     string
 	labelsTrinetra []string
 	labelsOwn      []string
 }
 
-func validRepo(s string) bool {
+func repoShape(s string) bool {
 	if !repoRe.MatchString(s) {
 		return false
 	}
 	name := s[strings.IndexByte(s, '/')+1:]
-	return name != "." && name != ".."
+	return name != "." && name != ".." && !strings.HasSuffix(strings.ToLower(name), ".git")
+}
+
+func validRepo(s string) bool {
+	return repoShape(s) && !isTrinetraRepo(s)
+}
+
+func normRepo(s string) string {
+	for range 4 {
+		prev := s
+		s = strings.TrimSpace(s)
+		for _, p := range []string{"https://github.com/", "http://github.com/", "github.com/"} {
+			if len(s) >= len(p) && strings.EqualFold(s[:len(p)], p) {
+				s = s[len(p):]
+			}
+		}
+		if d, err := url.PathUnescape(s); err == nil {
+			s = d
+		}
+		for {
+			t := strings.TrimSuffix(s, "/")
+			if len(t) >= 4 && strings.EqualFold(t[len(t)-4:], ".git") {
+				t = t[:len(t)-4]
+			}
+			if t == s {
+				break
+			}
+			s = t
+		}
+		if s == prev {
+			break
+		}
+	}
+	return s
+}
+
+func isTrinetraRepo(s string) bool {
+	return strings.EqualFold(normRepo(s), trinetraRepo)
 }
 
 func parseLabels(s string) ([]string, bool) {
@@ -77,7 +118,9 @@ func labelsValue(c pluginsdk.Config, key, def string) string {
 
 func validateSettings(c pluginsdk.Config) manifest.FieldErrors {
 	errs := manifest.FieldErrors{}
-	if r := c.String("own_repo"); r != "" && !validRepo(r) {
+	if r := c.String("own_repo"); isTrinetraRepo(r) {
+		errs["own_repo"] = trinetraRepoMsg
+	} else if r != "" && !validRepo(r) {
 		errs["own_repo"] = repoMsg
 	}
 	for _, key := range []string{"labels_trinetra", "labels_own"} {
@@ -93,7 +136,9 @@ func validateSettings(c pluginsdk.Config) manifest.FieldErrors {
 
 func readSettings(c pluginsdk.Config) settings {
 	var s settings
-	if r := c.String("own_repo"); validRepo(r) {
+	if r := c.String("own_repo"); isTrinetraRepo(r) {
+		s.ownRepoOff = ownRepoOffNote
+	} else if validRepo(r) {
 		s.ownRepo = r
 	}
 	s.labelsTrinetra, _ = parseLabels(labelsValue(c, "labels_trinetra", defaultLabelsTrinetra))
@@ -108,6 +153,9 @@ func newPlugin() *pluginsdk.Plugin {
 		groups, _ := p.JournalErrors(protocol.ErrorsQuery{Limit: protocol.MaxErrorGroups})
 		alerts, _ := p.ActiveAlerts()
 		text := fmt.Sprintf("Issue drafts is starting: %d error groups, %d active alerts.", len(groups.Groups), len(alerts))
+		if off := readSettings(p.Config()).ownRepoOff; off != "" {
+			text += "\n" + off
+		}
 		return []protocol.Widget{pluginsdk.Text("Issue drafts", text)}, nil
 	})
 	return p

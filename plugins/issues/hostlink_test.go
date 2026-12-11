@@ -83,7 +83,7 @@ func TestDraftsPassHostLinkCheck(t *testing.T) {
 	d := realDetail()
 	cases := map[string]string{
 		"trinetra": trinetraDraft(d, testEnv, "web-1", []string{"bug", "from-trinetra"}),
-		"own":      ownErrorDraft("acme/infra", d, testEnv, []string{"bug"}),
+		"own":      ownErrorDraft("acme/infra", d, testEnv, "web-1", []string{"bug"}),
 		"alert": alertDraft("acme/infra", protocol.AlertRecord{Key: "disk:/var", Severity: "critical", Kind: "disk", Source: "core",
 			Time: 1765450000, Title: "Disk /var above 90% on web-1 for 15 minutes", DeliveredTo: []string{"ntfy"}}, "web-1", nil),
 	}
@@ -111,9 +111,9 @@ func TestHostRedactedDraftsPassHostLinkCheck(t *testing.T) {
 	sig.Occurrences[0].Fields["signature"] = "[redacted]"
 	for name, raw := range map[string]string{
 		"trinetra/message": trinetraDraft(d, testEnv, "web-1", nil),
-		"own/message":      ownErrorDraft("acme/infra", d, testEnv, nil),
+		"own/message":      ownErrorDraft("acme/infra", d, testEnv, "web-1", nil),
 		"trinetra/field":   trinetraDraft(sig, testEnv, "web-1", nil),
-		"own/field":        ownErrorDraft("acme/infra", sig, testEnv, nil),
+		"own/field":        ownErrorDraft("acme/infra", sig, testEnv, "web-1", nil),
 	} {
 		if err := hostLinkOK(raw); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -141,7 +141,7 @@ func TestOneRefusedDraftLeavesPageIntact(t *testing.T) {
 	for _, d := range []protocol.ErrorDetail{realDetail(), bad, realDetail()} {
 		page = append(page, errorRow(d.Component, d.Message[:20], d.ErrID,
 			protocol.Link{Label: "Trinetra bug", URL: trinetraDraft(d, testEnv, "web-1", nil)},
-			protocol.Link{Label: "Own repo", URL: ownErrorDraft("acme/infra", d, testEnv, nil)},
+			protocol.Link{Label: "Own repo", URL: ownErrorDraft("acme/infra", d, testEnv, "web-1", nil)},
 			protocol.Link{Label: "Search existing", URL: searchURL(d.ErrID)}))
 	}
 	if len(page) != 3 {

@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	wantRepoMsg   = "use owner/repo, for example acme/infra"
-	wantLabelsMsg = "up to 10 labels separated by commas; letters, digits, spaces and . _ : / - only"
+	wantRepoMsg         = "use owner/repo, for example acme/infra"
+	wantLabelsMsg       = "up to 10 labels separated by commas; letters, digits, spaces and . _ : / - only"
+	wantTrinetraRepoMsg = "own_repo cannot be InfoDiveLabs/trinetra: Trinetra bugs always get the redacted draft"
+	wantOwnRepoOff      = "Own-repository drafts are off: own_repo names InfoDiveLabs/trinetra, which only gets redacted drafts."
 )
 
 func TestPluginCheck(t *testing.T) { pluginsdktest.Check(t) }
@@ -75,7 +77,51 @@ var badRepos = []string{"acme", "acme/", "/infra", "acme/infra/", "https://githu
 	"acme%2Finfra", "acme/infra%3Fx=1", "acme/infra%23x", "%2e%2e/infra", "acme/%2e%2e", "acme/infra%00", "acme/infra%0A",
 	"\u0430cme/infra", "acme\uff0finfra", "acme\u2215infra", "acme/infra\u200b", "acme\u200e/infra", "acme/infra\u00a0",
 	"evil.example/x", "github.com/acme", "@evil.example/x", "acme@evil.example/x", "acme/infra@evil.example", "acme\\infra",
-	"acme/infra/../../evil", "//evil.example/x", "acme/infra;x", "acme/infra&labels=x", "acme:x/infra"}
+	"acme/infra/../../evil", "//evil.example/x", "acme/infra;x", "acme/infra&labels=x", "acme:x/infra",
+	"acme/infra.git", "acme/INFRA.GIT", "acme/.git", strings.Repeat("a", 39) + "/" + strings.Repeat("b", 101)}
+
+var trinetraRepos = []string{"InfoDiveLabs/trinetra", "infodivelabs/TRINETRA", "InfoDiveLabs/trinetra.git", "InfoDiveLabs/trinetra/",
+	"https://github.com/InfoDiveLabs/trinetra", "github.com/InfoDiveLabs/trinetra/", " InfoDiveLabs/trinetra ", "InfoDiveLabs%2Ftrinetra",
+	"InfoDiveLabs/trinetra.git/", "HTTPS://GITHUB.COM/infodivelabs/trinetra.GIT", "InfoDiveLabs/%74rinetra", "InfoDiveLabs%252Ftrinetra",
+	"\tgithub.com/infodivelabs/trinetra.git\n"}
+
+func TestOwnRepoNeverTrinetra(t *testing.T) {
+	for _, s := range trinetraRepos {
+		if !isTrinetraRepo(s) {
+			t.Errorf("isTrinetraRepo(%q) = false", s)
+		}
+		if validRepo(s) {
+			t.Errorf("validRepo(%q) = true", s)
+		}
+		if errs := validateSettings(cfg(t, map[string]any{"own_repo": s})); errs["own_repo"] != wantTrinetraRepoMsg {
+			t.Errorf("%q: %v", s, errs)
+		}
+		st := readSettings(cfg(t, map[string]any{"own_repo": s}))
+		if st.ownRepo != "" || st.ownRepoOff != wantOwnRepoOff {
+			t.Errorf("%q: settings %+v", s, st)
+		}
+	}
+	for _, s := range []string{"InfoDiveLabs/trinetra-plugins", "acme/trinetra", "InfoDiveLabs/trinetrax"} {
+		if isTrinetraRepo(s) || !validRepo(s) {
+			t.Errorf("%q misjudged", s)
+		}
+	}
+	if st := readSettings(cfg(t, map[string]any{"own_repo": "acme/infra"})); st.ownRepoOff != "" {
+		t.Errorf("note for a good repo: %q", st.ownRepoOff)
+	}
+}
+
+func TestPageSaysOwnRepoOff(t *testing.T) {
+	h := pluginsdktest.New(t, pluginID, []manifest.Permission{manifest.PermErrorsRead, manifest.PermAlertsRead}, map[string]any{"own_repo": "InfoDiveLabs/trinetra"})
+	h.Start(newPlugin())
+	res, err := h.Render(pluginID, protocol.SlotContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Widgets) == 0 || res.Widgets[0].Text == nil || !strings.Contains(res.Widgets[0].Text.Text, wantOwnRepoOff) {
+		t.Fatalf("widgets %+v", res.Widgets)
+	}
+}
 
 func TestOwnRepoValidation(t *testing.T) {
 	for _, s := range []string{"acme/infra", "a/b.c", "Suraj-Tiwari/x_y", ""} {

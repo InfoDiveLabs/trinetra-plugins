@@ -45,7 +45,7 @@ type draft struct {
 }
 
 func issueURL(repo, title, body string, labels []string) string {
-	if !validRepo(repo) {
+	if !repoShape(repo) {
 		return ""
 	}
 	q := url.Values{"title": {title}, "body": {body}}
@@ -92,7 +92,10 @@ func trinetraDraft(d protocol.ErrorDetail, env protocol.ErrorEnv, node string, l
 	return dr.fit()
 }
 
-func ownErrorDraft(repo string, d protocol.ErrorDetail, env protocol.ErrorEnv, labels []string) string {
+func ownErrorDraft(repo string, d protocol.ErrorDetail, env protocol.ErrorEnv, node string, labels []string) string {
+	if isTrinetraRepo(repo) {
+		return trinetraDraft(d, env, node, labels)
+	}
 	if !validRepo(repo) {
 		return ""
 	}
@@ -144,7 +147,7 @@ func alertDraft(repo string, a protocol.AlertRecord, node string, labels []strin
 		for _, l := range list {
 			b.WriteString("- " + listValue(l, limit) + "\n")
 		}
-		if u := issueURL(repo, title, b.String(), labels); len(u) <= maxURL {
+		if u := issueURL(repo, title, b.String(), labels); len(u) < maxURL {
 			return u
 		}
 	}
@@ -171,6 +174,11 @@ func knownNames(d protocol.ErrorDetail, newest protocol.ErrorOccurrence, node st
 	for _, k := range []string{"target", "container", "project", "unit"} {
 		if v := strings.TrimSpace(newest.Fields[k]); v != "" {
 			names = append(names, v)
+		}
+	}
+	for _, suf := range []string{".service", ".timer", ".mount", ".socket"} {
+		if u, ok := strings.CutSuffix(strings.TrimSpace(newest.Fields["unit"]), suf); ok && u != "" {
+			names = append(names, u)
 		}
 	}
 	if img := strings.TrimSpace(newest.Fields["image"]); img != "" {
@@ -291,8 +299,10 @@ func oneLine(s string) string {
 	}, strings.ToValidUTF8(s, "�"))
 }
 
+var listQuiet = strings.NewReplacer("`", "'", "@", "(at)", "<", "(")
+
 func listValue(s string, limit int) string {
-	s = oneLine(s)
+	s = listQuiet.Replace(oneLine(s))
 	if utf8.RuneCountInString(s) > limit {
 		return cutRunes(s, limit) + " " + cutMark
 	}
@@ -353,19 +363,23 @@ func (d *draft) url(msg string) string {
 func (d *draft) fit() string {
 	d.listCap = maxListRunes
 	msg := fence(d.msg)
-	if u := d.url(msg); len(u) <= maxURL {
+	if u := d.url(msg); len(u) < maxURL {
 		return u
 	}
 	if d.hasStack && len(d.stack) > 0 {
 		full := d.stack
 		pairs := (len(full) + 1) / 2
 		d.stackCut = true
-		keep := largest(pairs, func(n int) bool {
-			d.stack = full[:min(len(full), 2*n)]
-			return len(d.url(msg)) <= maxURL
+		drop := smallest(pairs, func(n int) bool {
+			d.stack = full[:max(0, len(full)-2*n)]
+			return len(d.url(msg)) < maxURL
 		})
-		d.stack = full[:min(len(full), 2*keep)]
-		if u := d.url(msg); len(u) <= maxURL {
+		k := max(0, len(full)-2*drop)
+		if k > 0 && k < len(full) && !strings.HasPrefix(full[k-1], "\t") && strings.HasPrefix(full[k], "\t") {
+			k--
+		}
+		d.stack = full[:k]
+		if u := d.url(msg); len(u) < maxURL {
 			return u
 		}
 	}
@@ -378,7 +392,7 @@ func (d *draft) fit() string {
 		}
 		d.fields = slices.Delete(d.fields, i, i+1)
 		d.fieldsCut = true
-		if u := d.url(msg); len(u) <= maxURL {
+		if u := d.url(msg); len(u) < maxURL {
 			return u
 		}
 	}
@@ -394,7 +408,7 @@ func (d *draft) fit() string {
 }
 
 func (d *draft) cutMessage(msg string) string {
-	if u := d.url(msg); len(u) <= maxURL {
+	if u := d.url(msg); len(u) < maxURL {
 		return u
 	}
 	idx := make([]int, 0, len(msg))
@@ -405,11 +419,24 @@ func (d *draft) cutMessage(msg string) string {
 		return ""
 	}
 	cut := func(n int) string { return msg[:idx[n]] + " " + cutMark }
-	keep := largest(len(idx)-1, func(n int) bool { return len(d.url(cut(n))) <= maxURL })
-	if u := d.url(cut(keep)); len(u) <= maxURL {
+	keep := largest(len(idx)-1, func(n int) bool { return len(d.url(cut(n))) < maxURL })
+	if u := d.url(cut(keep)); len(u) < maxURL {
 		return u
 	}
 	return ""
+}
+
+func smallest(hi int, ok func(int) bool) int {
+	lo := 0
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if ok(mid) {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return lo
 }
 
 func largest(hi int, ok func(int) bool) int {

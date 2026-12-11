@@ -234,7 +234,7 @@ func TestOwnRepoNeverEscapesGitHub(t *testing.T) {
 	d, node := leakyDetail()
 	a := protocol.AlertRecord{Key: "disk:/var", Severity: "critical", Kind: "disk", Source: "core", Time: 1765450000}
 	for _, repo := range badRepos {
-		if u := ownErrorDraft(repo, d, testEnv, nil); u != "" {
+		if u := ownErrorDraft(repo, d, testEnv, "n", nil); u != "" {
 			t.Errorf("ownErrorDraft(%q) = %q", repo, u)
 		}
 		if u := alertDraft(repo, a, node, nil); u != "" {
@@ -246,12 +246,62 @@ func TestOwnRepoNeverEscapesGitHub(t *testing.T) {
 	}
 }
 
+func TestOwnDraftToTrinetraIsRedacted(t *testing.T) {
+	d, node := leakyDetail()
+	want := trinetraDraft(d, testEnv, node, []string{"bug"})
+	for _, repo := range trinetraRepos {
+		got := ownErrorDraft(repo, d, testEnv, node, []string{"bug"})
+		if got != want {
+			t.Errorf("ownErrorDraft(%q) is not the redacted draft", repo)
+			continue
+		}
+		if l := leaks(t, got, leakNeedles); len(l) > 0 {
+			t.Errorf("%q leaks %q", repo, l)
+		}
+		if u := alertDraft(repo, protocol.AlertRecord{Key: "k", Time: 1}, node, nil); u != "" {
+			t.Errorf("alertDraft(%q) = %q", repo, u)
+		}
+	}
+}
+
+func TestUnitShortNameRedacted(t *testing.T) {
+	d := protocol.ErrorDetail{ErrorGroup: protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Count: 1,
+		Message: "unit qwbackup failed; qwbackup.service: exited; restart qwbackup"},
+		Occurrences: []protocol.ErrorOccurrence{{Time: 1, Fields: map[string]string{"unit": "qwbackup.service"}}}}
+	if l := leaks(t, trinetraDraft(d, testEnv, "n", nil), []string{"qwbackup"}); len(l) > 0 {
+		t.Errorf("leaks %q", l)
+	}
+}
+
+func TestListLinesCannotMention(t *testing.T) {
+	d := protocol.ErrorDetail{ErrorGroup: protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web@octocat`x`<img src=x>", Message: "m", Count: 1}}
+	a := protocol.AlertRecord{Key: "k", Title: "t", Source: "@octocat <b>`x`", Time: 1}
+	for _, raw := range []string{ownErrorDraft("acme/infra", d, testEnv, "n", nil), alertDraft("acme/infra", a, "n", nil)} {
+		p := parseDraft(t, raw)
+		for _, l := range strings.Split(p.body, "\n") {
+			if strings.HasPrefix(l, "- ") && strings.ContainsAny(l, "@`<") {
+				t.Errorf("list line %q", l)
+			}
+		}
+	}
+}
+
+func TestOwnStackCutKeepsFramePairs(t *testing.T) {
+	d := protocol.ErrorDetail{ErrorGroup: protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Message: "m", Count: 1},
+		Stack: bigStack(16 << 10)}
+	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, "n", nil))
+	lines := strings.Split(section(p.body, "Stack"), "\n")
+	if len(lines) < 4 || lines[0] != "goroutine 1 [running]:" || lines[len(lines)-1] != "(truncated)" || !strings.HasPrefix(lines[len(lines)-2], "\t") {
+		t.Errorf("stack ends %q", lines[max(0, len(lines)-3):])
+	}
+}
+
 func TestLabelsCannotAddParameters(t *testing.T) {
 	d, node := leakyDetail()
 	a := protocol.AlertRecord{Key: "k", Severity: "warning", Time: 1}
 	for _, raw := range []string{
 		issueURL("acme/infra", "t", "b", []string{"bug&assignees=x"}),
-		ownErrorDraft("acme/infra", d, testEnv, []string{"bug&assignees=x"}),
+		ownErrorDraft("acme/infra", d, testEnv, "n", []string{"bug&assignees=x"}),
 		alertDraft("acme/infra", a, node, []string{"bug&assignees=x"}),
 	} {
 		p := parseDraft(t, raw)
@@ -289,7 +339,7 @@ func TestFenceCannotBeClosedByContent(t *testing.T) {
 	d := protocol.ErrorDetail{ErrorGroup: protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Message: msg, Count: 1}}
 	for name, raw := range map[string]string{
 		"trinetra": trinetraDraft(d, testEnv, "n", nil),
-		"own":      ownErrorDraft("acme/infra", d, testEnv, nil),
+		"own":      ownErrorDraft("acme/infra", d, testEnv, "n", nil),
 	} {
 		p := parseDraft(t, raw)
 		if n := countFences(p.body); n != 2 {
@@ -341,9 +391,9 @@ func TestURLBudgetWorstCase(t *testing.T) {
 		}
 		for name, raw := range map[string]string{
 			"trinetra": trinetraDraft(d, testEnv, "n", []string{"bug"}),
-			"own":      ownErrorDraft("acme/infra", d, testEnv, []string{"bug"}),
+			"own":      ownErrorDraft("acme/infra", d, testEnv, "n", []string{"bug"}),
 		} {
-			if len(raw) > maxURL {
+			if len(raw) >= maxURL {
 				t.Errorf("%s: %d bytes", name, len(raw))
 			}
 			p := parseDraft(t, raw)
@@ -372,7 +422,7 @@ func TestBudgetCutsStackBeforeFields(t *testing.T) {
 	}
 	for name, raw := range map[string]string{
 		"trinetra": trinetraDraft(d, testEnv, "n", nil),
-		"own":      ownErrorDraft("acme/infra", d, testEnv, nil),
+		"own":      ownErrorDraft("acme/infra", d, testEnv, "n", nil),
 	} {
 		p := parseDraft(t, raw)
 		if !strings.HasSuffix(section(p.body, "Stack"), "(truncated)") {
@@ -395,7 +445,7 @@ func TestBudgetCutsFieldsLongestFirst(t *testing.T) {
 		ErrorGroup:  protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Message: "boom", Count: 1},
 		Occurrences: []protocol.ErrorOccurrence{{Time: 1, Host: "h", Fields: fields}},
 	}
-	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, nil))
+	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, "n", nil))
 	f := section(p.body, "Fields")
 	if strings.Contains(f, "a: a") || !strings.Contains(f, "b: bbb") || !strings.Contains(f, "c: ccc") || !strings.Contains(f, "d: small") {
 		t.Errorf("fields:\n%.200s", f)
@@ -413,7 +463,7 @@ func TestMessageCutOnRuneBoundary(t *testing.T) {
 		ErrorGroup:  protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Message: strings.Repeat("漢", 900), Count: 1},
 		Occurrences: []protocol.ErrorOccurrence{{Time: 1, Host: "h", Fields: bigFields(2, 100)}},
 	}
-	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, nil))
+	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, "n", nil))
 	m := section(p.body, "Message")
 	if !strings.HasSuffix(m, "漢 (truncated)") || !utf8.ValidString(m) {
 		t.Errorf("message %q", m[max(0, len(m)-40):])
@@ -426,7 +476,7 @@ func TestMessageCutOnRuneBoundary(t *testing.T) {
 func TestOwnErrorDraftIsUnredacted(t *testing.T) {
 	d, _ := leakyDetail()
 	d.Stack += "runtime.goexit()\n\t/usr/local/go/src/runtime/asm_amd64.s:1700 +0x1\n"
-	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, []string{"ops"}))
+	p := parseDraft(t, ownErrorDraft("acme/infra", d, testEnv, "n", []string{"ops"}))
 	for _, want := range []string{"- host: web-1.acme.internal, db-2.acme.internal", "runtime.goexit()", "/home/suraj/app/web-1.acme.internal/main.go:12",
 		"target: billing-api", "web-1.acme.internal: x", "plugin billing-api on web-1.acme.internal (edge-7)", "\n- err_id: 3fa9c1d2e4b7\n"} {
 		if !strings.Contains(p.body, want) {
@@ -463,7 +513,7 @@ func TestPluginLineOnlyForPluginComponents(t *testing.T) {
 		First: 1765400000, Last: 1765450000}, PluginVersion: "0.4.1"}
 	for name, raw := range map[string]string{
 		"trinetra": trinetraDraft(d, testEnv, "n", nil),
-		"own":      ownErrorDraft("acme/infra", d, testEnv, nil),
+		"own":      ownErrorDraft("acme/infra", d, testEnv, "n", nil),
 	} {
 		p := parseDraft(t, raw)
 		want := "- Trinetra 0.8.0-beta.2\n- linux/amd64\n- isolation: jailed\n- component: plugin:containers\n- err_id: 3fa9c1d2e4b7\n- count: 2\n" +
@@ -473,7 +523,7 @@ func TestPluginLineOnlyForPluginComponents(t *testing.T) {
 		}
 	}
 	d.Component = "web"
-	for _, raw := range []string{trinetraDraft(d, testEnv, "n", nil), ownErrorDraft("acme/infra", d, testEnv, nil)} {
+	for _, raw := range []string{trinetraDraft(d, testEnv, "n", nil), ownErrorDraft("acme/infra", d, testEnv, "n", nil)} {
 		if p := parseDraft(t, raw); strings.Contains(p.body, "- plugin:") {
 			t.Errorf("plugin line for web:\n%s", p.body)
 		}
@@ -546,10 +596,10 @@ func TestEveryDraftUnderMaxURL(t *testing.T) {
 			Title: randText(r, 300), DeliveredTo: []string{randText(r, 300), randText(r, 300)}, Time: r.Int63n(2e9)}
 		for name, raw := range map[string]string{
 			"trinetra": trinetraDraft(d, env, randText(r, 20), []string{"bug"}),
-			"own":      ownErrorDraft("acme/infra", d, env, []string{"bug"}),
+			"own":      ownErrorDraft("acme/infra", d, env, "n", []string{"bug"}),
 			"alert":    alertDraft("acme/infra", a, randText(r, 300), nil),
 		} {
-			if raw == "" || len(raw) > maxURL {
+			if raw == "" || len(raw) >= maxURL {
 				t.Fatalf("%d %s: %d bytes", i, name, len(raw))
 			}
 			p := parseDraft(t, raw)
