@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-	"net"
 	"net/url"
 	"strings"
 
@@ -10,52 +8,33 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
-// hostLinkOK mirrors linkURLHost in trinetra internal/web/plugin_sanitize.go at 50805fc, without the IDNA step.
-func hostLinkOK(raw string) error {
-	if len(raw) > protocol.MaxLinkURL {
-		return errors.New("url too long")
-	}
-	if !strings.HasPrefix(raw, "https://") {
-		return errors.New("not https")
-	}
-	for i := 0; i < len(raw); i++ {
-		if c := raw[i]; c <= ' ' || c == 0x7f || c == '\\' {
-			return errors.New("space, backslash or control character")
-		}
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.Host == "" || u.Hostname() == "" || u.User != nil {
-		return errors.New("not an absolute https url")
-	}
-	if h := u.Hostname(); strings.Contains(h, ":") || net.ParseIP(h) != nil || len(h) > 253 {
-		return errors.New("bad host")
-	}
-	if got := hostRedactSecrets(raw); got != raw {
-		return errors.New("raw url carries a secret: " + firstDiff(raw, got))
-	}
-	if dec, err := url.QueryUnescape(raw); err == nil {
-		if got := hostRedactSecrets(dec); got != dec {
-			return errors.New("decoded url carries a secret: " + firstDiff(dec, got))
-		}
-	}
-	return nil
-}
-
-func firstDiff(a, b string) string {
-	i := 0
-	for i < len(a) && i < len(b) && a[i] == b[i] {
-		i++
-	}
-	return "..." + a[max(0, i-60):min(len(a), i+60)] + "..."
-}
+const maxRun = 40
 
 func safeLink(label, raw string) (protocol.Link, bool) {
-	if raw == "" || label == "" || len(label) > protocol.MaxLinkLabel || hostLinkOK(raw) != nil {
+	if label == "" || len(label) > protocol.MaxLinkLabel || len(raw) > maxURL || !strings.HasPrefix(raw, "https://github.com/") {
+		return protocol.Link{}, false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || longRun(u.RawQuery) {
 		return protocol.Link{}, false
 	}
 	return protocol.Link{Label: label, URL: raw}, true
 }
 
+func longRun(s string) bool {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '+' {
+			if n++; n >= maxRun {
+				return true
+			}
+		} else {
+			n = 0
+		}
+	}
+	return false
+}
 func errorRow(title, text, errID string, links ...protocol.Link) protocol.Widget {
 	var kept []protocol.Link
 	dropped := false

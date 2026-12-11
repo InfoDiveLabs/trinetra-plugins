@@ -1,4 +1,4 @@
-// Copied from trinetra internal/errlog/redact.go at 50805fc (MaxStack, RedactSecrets and SecretKey renamed); keep in step with the host.
+// Test helper: copied from trinetra internal/errlog/redact.go at 50805fc (MaxStack, RedactSecrets renamed) for the end-to-end host check; not shipped.
 
 package main
 
