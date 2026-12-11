@@ -68,8 +68,9 @@ func newApp(dir string) *app {
 	a.sched = Schedule{Weekly: true, Hour: 9, Weekday: time.Monday, Loc: time.Local}
 	a.p.HandleValidateConfig(validateConfig)
 	a.p.OnConfig(a.apply)
-	a.p.HandleSlot("report", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return a.page(), nil
+	a.p.HandleSlotState("report", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
+		ws, state := a.page()
+		return ws, state, nil
 	})
 	a.p.HandleAction("send-now", func(ctx context.Context, req pluginsdk.ActionRequest) (pluginsdk.ActionResult, error) {
 		if err := a.sendReport(false); err != nil {

@@ -1,38 +1,27 @@
 package main
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 )
 
-const noReport = "No report has been sent yet. Use Send now to send one."
+const noReport = "No report has been sent yet."
 
-func (a *app) page() []pluginsdk.Widget {
+// page returns the last report as code with a Send now button, or no widgets and state unconfigured while the settings are invalid.
+func (a *app) page() ([]pluginsdk.Widget, string) {
 	a.mu.Lock()
-	sc, st, lastErr, cfgErr := a.sched, a.st, a.err, a.cfgErr
+	st, lastErr, cfgErr := a.st, a.err, a.cfgErr
 	a.mu.Unlock()
-
-	const f = "Mon 2 Jan 2006 15:04 MST"
-	kind := "daily"
-	if sc.Weekly {
-		kind = "weekly"
-	}
-	out := []pluginsdk.Widget{
-		pluginsdk.Text("Schedule", fmt.Sprintf("%s, next report %s.", kind, sc.Next(a.now()).In(sc.Loc).Format(f))),
-	}
 	if cfgErr != "" {
-		out = append(out, pluginsdk.Text("Settings problem", cfgErr))
+		return nil, "unconfigured"
 	}
+	var out []pluginsdk.Widget
 	if lastErr != "" {
-		out = append(out, pluginsdk.Text("Last send failed", lastErr))
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Last send failed", lastErr)))
 	}
-	text, title := st.LastReport, "Last report"
-	if text == "" {
-		text = noReport
+	if st.LastReport == "" {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("", noReport)))
 	} else {
-		title += ", " + time.Unix(st.LastReportAt, 0).In(sc.Loc).Format(f)
+		out = append(out, pluginsdk.Code("", st.LastReport))
 	}
-	return append(out, pluginsdk.Text(title, text), pluginsdk.Action("send-now", nil))
+	return append(out, pluginsdk.Compact(pluginsdk.Action("send-now", nil))), ""
 }

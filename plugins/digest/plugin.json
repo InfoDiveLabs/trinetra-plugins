@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "digest",
   "name": "Digest",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "A daily or weekly plain-text report of availability, alerts, incidents and disk growth, sent through your notification channels.",
-  "host_api": "^1.1",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["metrics.read", "alerts.read", "notify.send", "fleet.read"],
   "permission_reasons": {
     "metrics.read": "Reads metric history for availability and disk growth figures in the report.",
@@ -51,7 +52,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Digest settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "report", "title": "Digest", "min_role": "viewer"}
+      {"slot": "nav.page", "id": "report", "title": "Digest", "min_role": "viewer", "icon": "mail", "order": 80}
     ],
     "actions": [
       {"id": "send-now", "label": "Send now", "min_role": "admin", "permission": "notify.send", "mutating": true,

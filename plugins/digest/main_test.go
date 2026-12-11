@@ -30,7 +30,7 @@ func TestManifestValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeManifest: %v", err)
 	}
-	if m.ID != "digest" || m.HostAPI != "^1.1" {
+	if m.ID != "digest" || m.HostAPI != "^1.5" {
 		t.Fatalf("id %q host_api %q", m.ID, m.HostAPI)
 	}
 	want := map[manifest.Permission]bool{}
@@ -178,7 +178,7 @@ func TestEndToEndSendsOnceAndSurvivesRestart(t *testing.T) {
 	if n := len(e2.h.Notified()); n != 0 {
 		t.Fatalf("restart re-sent a report that was already sent: %d", n)
 	}
-	if w := e2.a.page(); !strings.Contains(w[len(w)-2].Text.Text, "weekly report") {
+	if w, _ := e2.a.page(); !strings.Contains(w[0].Text.Text, "weekly report") {
 		t.Errorf("last report lost across a restart: %+v", w)
 	}
 }
@@ -265,7 +265,8 @@ func TestSendNowRespectsRateLimitAndShowsTheError(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	var shown bool
-	for _, w := range e.a.page() {
+	ws, _ := e.a.page()
+	for _, w := range ws {
 		if w.Text != nil && strings.Contains(w.Text.Text, "rate limit") {
 			shown = true
 		}
@@ -342,7 +343,7 @@ func TestBadSettingsKeepTheOldScheduleAndReportDegraded(t *testing.T) {
 
 func TestPageBeforeAnyReport(t *testing.T) {
 	e := newEnv(t, t.TempDir(), tue, weeklyTue)
-	w := e.a.page()
+	w, _ := e.a.page()
 	if w[len(w)-1].Action == nil || w[len(w)-1].Action.Action != "send-now" {
 		t.Errorf("no send-now button: %+v", w)
 	}
