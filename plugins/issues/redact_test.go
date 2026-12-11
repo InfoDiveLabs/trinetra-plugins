@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,11 +13,12 @@ const (
 )
 
 var (
-	ghToken = fakeToken("Z2hwXw==") + fakeToken("MTZDN2U0MkYyOTJjNjkxMkU3NzEwYzgzODM0N0FlMTc4QjRh")
+	ghToken    = fakeToken("Z2hwXw==") + fakeToken("MTZDN2U0MkYyOTJjNjkxMkU3NzEwYzgzODM0N0FlMTc4QjRh")
+	discordURL = fakeToken("aHR0cHM6Ly9kaXNjb3JkLmNvbS9hcGkvd2ViaG9va3Mv") + fakeToken("MTIzNDU2Nzg5MDEyMzQ1Njc4L0FiQ2RFZkdoSWpLbE1uT3BRclN0VXZXeFl6MDEyMzQ1Njc4OV8tQWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXowMTIzNDU=")
 )
 
-func tableRedactor() *redactor {
-	return newRedactor([]string{"web-1", "db.lan"}, []string{"billing-api"})
+func tableRedactor(inputs ...string) *redactor {
+	return newRedactor([]string{"web-1", "db.lan"}, []string{"billing-api"}, inputs...)
 }
 
 var redactTable = []struct{ in, want string }{
@@ -26,20 +28,33 @@ var redactTable = []struct{ in, want string }{
 	{"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "[token]"},
 	{"Authorization: Bearer abc.def-ghi", "Authorization: Bearer [token]"},
 	{"Authorization: Basic ZGVwbG95Omh1bnRlcjI=", "Authorization: Basic [token]"},
+	{"Authorization: Token 9944b09199c62bcf9418", "Authorization: Token [token]"},
+	{"Authorization: 9944b09199c62bcf9418", "Authorization: [token]"},
 	{"key " + fakeToken("QUtJQQ==") + fakeToken("SU9TRk9ETk43RVhBTVBMRQ==") + " used", "key [token] used"},
 	{"digest " + hex64, "digest [token]"},
 	{"secret " + base64Key + " loaded", "secret [token] loaded"},
 	{"password=hunter2 rejected", "password=[token] rejected"},
+	{"password: hunter2", "password: [token]"},
+	{"token: s3cr3tvalue", "token: [token]"},
+	{`password="correct horse battery" set`, `password="[token]" set`},
+	{`{"password": "correct horse"}`, `{"password": "[token]"}`},
+	{"password=hunt,er2secret&x=1", "password=[token]&x=1"},
+	{"pwd=abc pass=abc auth=abc", "pwd=[token] pass=[token] auth=[token]"},
 	{"x-api-key: abcdef123", "x-api-key: [token]"},
 	{"Cookie: session=abc123def", "Cookie: [token]"},
 	{fakeToken("LS0tLS1CRUdJTiA=") + fakeToken("UlNBIFBSSVZBVEUgS0VZLS0tLS0=") + "\nMIIEpAIBAAKCAQEA\nabc\n-----END RSA PRIVATE KEY-----", "[token]"},
-	{"postgres://u:p@db.lan:5432/app?sslmode=disable", "postgres://[host]/app?sslmode=disable"},
+	{"GET /cb?code=4a7f9c2e11d0&sig=Zm9vYmFy&key=AIzaSyA1b2C3d4", "GET /cb?code=[token]&sig=[token]&key=[token]"},
 
-	{"https://deploy:hunter2@registry.acme.internal:5000/v2/app", "https://[host]/v2/app"},
-	{"http://10.0.0.5:9090/metrics", "http://[host]/metrics"},
+	{"https://deploy:hunter2@registry.acme.internal:5000/v2/app", "https://[host]/[path]"},
+	{"http://10.0.0.5:9090/metrics", "http://[host]/[path]"},
+	{"postgres://u:p@db.lan:5432/app?sslmode=disable", "postgres://[host]/[path]"},
 	{"https://github.com/InfoDiveLabs/trinetra/issues/1", "https://github.com/InfoDiveLabs/trinetra/issues/1"},
-	{"see https://github.com.evil.example/x", "see https://[host]/x"},
-	{"get http://[fe80::1]:8080/x", "get http://[host]/x"},
+	{"https://github.com/acme-corp/infra-secrets.git", "https://github.com/[path]"},
+	{"see https://github.com.evil.example/x.", "see https://[host]/[path]."},
+	{"get http://[fe80::1]:8080/x", "get http://[host]/[path]"},
+	{`Post "` + discordURL + `": EOF`, `Post "https://[host]/[path]": EOF`},
+	{`Get "https://registry.corp.io:5000/v2/teamx/appy/manifests/latest": EOF`, `Get "https://[host]/[path]": EOF`},
+	{"unix:///home/suraj/s.sock", "unix://~/s.sock"},
 
 	{"mail ops@acme.example now", "mail [email] now"},
 	{"OPS@ACME.EXAMPLE", "[email]"},
@@ -54,8 +69,14 @@ var redactTable = []struct{ in, want string }{
 	{"2001:db8::8a2e:370:7334", "[ip]"},
 	{"dial [2001:db8::1]:443 failed", "dial [ip] failed"},
 	{"connect ::1 refused", "connect [ip] refused"},
-	{"ssh [10.0.0.5]:22", "ssh [ip]"},
 	{"mapped ::ffff:10.0.0.5 seen", "mapped [ip] seen"},
+	{"ssh [10.0.0.5]:22", "ssh [ip]"},
+	{"write ip6 ::->2001:db8::1: sendto: no route to host", "write ip6 [ip]->[ip]: sendto: no route to host"},
+	{"ping fe80::5054:ff:feab:cdef: timeout", "ping [ip]: timeout"},
+	{"lookup x on fe80::1: no route", "lookup x on [ip]: no route"},
+	{"bind ::1: in use", "bind [ip]: in use"},
+	{"error:2001:db8::1 bad", "error:[ip] bad"},
+	{"zone fe80::1%ab12 down", "zone [ip] down"},
 
 	{"trinetra 1.27.5", "trinetra 1.27.5"},
 	{"version 0.8.0-beta.2", "version 0.8.0-beta.2"},
@@ -63,6 +84,7 @@ var redactTable = []struct{ in, want string }{
 	{"exit status 137", "exit status 137"},
 
 	{"/home/suraj/app/config.yml owned by suraj", "~/app/config.yml owned by [user]"},
+	{"owned by suraj, see /home/suraj/x", "owned by [user], see ~/x"},
 	{"/Users/suraj/x", "~/x"},
 	{"/HOME/suraj/x", "~/x"},
 	{"C:\\Users\\suraj\\x", "~\\x"},
@@ -70,15 +92,22 @@ var redactTable = []struct{ in, want string }{
 	{"sudo: deploy : a password is required", "sudo: [user] : a password is required"},
 	{"uid=1000(suraj) gid=1000(staff)", "uid=1000([user]) gid=1000([user])"},
 	{"user=suraj denied", "user=[user] denied"},
+	{"Failed password for suraj from x", "Failed password for [user] from x"},
 
 	{"pull nginx:1.27 failed", "pull [image] failed"},
 	{"registry.acme.internal:5000/team/app@sha256:" + hex64, "[image]"},
 	{"docker.io/library/redis", "[image]"},
 	{"ghcr.io/infodivelabs/trinetra:0.8.0", "ghcr.io/infodivelabs/trinetra:0.8.0"},
+	{"pull access denied for teamx/billing, repository does not exist", "pull access denied for [image], repository does not exist"},
+	{"zeta-billing:42 exited", "[image] exited"},
+	{"myorg/my.app:2", "[image]"},
 
 	{"web-1 lost db.lan, WEB-1 retried", "host-1 lost host-2, host-1 retried"},
 	{"billing-api is not a container this plugin may control", "name-1 is not a container this plugin may control"},
 	{"web-1.lan answered", "host-1 answered"},
+	{"web-1_data billing-api-db billing-api2 svc.web-1 x.billing-api", "host-1 name-1 name-1 host-1 name-1"},
+	{"web-10 is another host", "web-10 is another host"},
+	{"web-1:8080 up", "host-1:8080 up"},
 	{"host=web-9 port=22", "host=[host] port=22"},
 	{`{"node_id":"n-7f3a"}`, `{"node_id":"[host]"}`},
 
@@ -89,11 +118,23 @@ var redactTable = []struct{ in, want string }{
 	{"main.go:42", "main.go:42"},
 	{"trinetra.service", "trinetra.service"},
 	{"broker errors.read refused", "broker errors.read refused"},
+	{"rpc Plugin.Errors: rate limited", "rpc Plugin.Errors: rate limited"},
+
+	{"50%ab done", "50%ab done"},
+	{"addr 192&#46;168&#46;1&#46;20", "addr [ip]"},
+	{"addr 10\\x2e0\\x2e0\\x2e5", "addr [ip]"},
+	{"WEB\u20111 down", "host-1 down"},
+	{"errors:\n3fa9c1d2e4b7\n8bc19f00aa12\n77de01c3b9f4\nend", "errors:\n3fa9c1d2e4b7\n8bc19f00aa12\n77de01c3b9f4\nend"},
+	{"/proc/1/root/etc", "/proc/1/root/etc"},
+	{"POST /users/invite failed: invite expired; resend the invite", "POST /users/invite failed: invite expired; resend the invite"},
+	{"login:failed after failed attempt; owner=InfoDiveLabs github.com/InfoDiveLabs/trinetra/sdk", "login:failed after failed attempt; owner=InfoDiveLabs github.com/InfoDiveLabs/trinetra/sdk"},
+	{"pulled ghcr.io/infodivelabs/trinetra:0.8.0@sha256:" + hex64 + " then trinetra restarted; github.com/InfoDiveLabs/trinetra/internal/trinetra.Run",
+		"pulled ghcr.io/infodivelabs/trinetra:0.8.0@sha256:[token] then trinetra restarted; github.com/InfoDiveLabs/trinetra/internal/trinetra.Run"},
 }
 
 func TestRedactTable(t *testing.T) {
 	for _, tc := range redactTable {
-		if got := tableRedactor().text(tc.in); got != tc.want {
+		if got := tableRedactor(tc.in).text(tc.in); got != tc.want {
 			t.Errorf("text(%q)\n got %q\nwant %q", tc.in, got, tc.want)
 		}
 	}
@@ -107,7 +148,7 @@ func TestRedactKeepsDiagnosticText(t *testing.T) {
 		"github.com/InfoDiveLabs/trinetra/internal/trinetra.(*pluginSupervisor).Start",
 		"timeout after 10000ms",
 		"context.Canceled",
-		"error reading token: permission denied",
+		"call Page.Render failed",
 		"95% full",
 		"plugin issues@0.1.0 crashed",
 		"open /etc/trinetra/trinetra.yml: permission denied",
@@ -116,18 +157,29 @@ func TestRedactKeepsDiagnosticText(t *testing.T) {
 		"time=2026-12-11T10:00:00Z level=ERROR msg=boom",
 		"uptime 12d 03:04:05",
 	} {
-		if got := tableRedactor().text(s); got != s {
+		if got := tableRedactor(s).text(s); got != s {
 			t.Errorf("text(%q) = %q, want unchanged", s, got)
 		}
 	}
 }
 
-func TestRedactIsIdempotent(t *testing.T) {
+func idempotenceFixtures() []string {
+	var all []string
 	for _, tc := range redactTable {
-		r := tableRedactor()
-		once := r.text(tc.in)
+		all = append(all, tc.in)
+	}
+	for _, p := range leakProbes {
+		all = append(all, p.in)
+	}
+	return append(all, hiddenInputs...)
+}
+
+func TestRedactIsIdempotent(t *testing.T) {
+	for _, in := range idempotenceFixtures() {
+		r := probeRedactor(in)
+		once := r.text(in)
 		if twice := r.text(once); twice != once {
-			t.Errorf("text(text(%q)) = %q, want %q", tc.in, twice, once)
+			t.Errorf("text(text(%q)) = %q, want %q", in, twice, once)
 		}
 	}
 }
@@ -144,7 +196,7 @@ func TestRedactAcrossLineBreaksAndQuotes(t *testing.T) {
 		{"peer 10.0.\n0.5 gone", "peer [ip] gone"},
 	}
 	for _, tc := range cases {
-		if got := tableRedactor().text(tc.in); got != tc.want {
+		if got := tableRedactor(tc.in).text(tc.in); got != tc.want {
 			t.Errorf("text(%q)\n got %q\nwant %q", tc.in, got, tc.want)
 		}
 	}
@@ -156,30 +208,32 @@ var seeded = []string{
 	"registry", "opaque", "6912E771",
 }
 
+var hiddenInputs = []string{
+	"panic: dial tcp 10.0.0.5:5432: connect: connection refused [recovered]",
+	`panic: runtime error: {"host":"web-7","addr":"[fe80::1%eth0]:22","token":"s3cr3tvalue"}`,
+	`panic(main.T{Host:"web-1", User:"suraj"})`,
+	"GET /api?access_token=opaque123&next=https://vault.corp.acme.io/x",
+	"redirect https%3A%2F%2Fvault.corp.acme.io%2Fv1%3Ftoken%3Ds3cr3t99",
+	"double %2531%2530.0.0.5",
+	"addr \uff11\uff10.\uff10.\uff10.\uff15 host w\u200beb-1",
+	"mail ops\uff20acme.example and ops\\u0040acme.example",
+	`path \/home\/suraj\/app`,
+	"key " + fakeToken("Z2hwXw==") + fakeToken("MTZDN2U0MkYyOTJj") + "\n\t6912E7710c838347Ae178B4a",
+	"key " + fakeToken("Z2hwXw==") + fakeToken("MTZDN2U0MkYyOTJj") + "\\n6912E7710c838347Ae178B4a",
+	"WEB-1.LAN and Web-1 and web-1.",
+	"lookup bücher.acme.example failed",
+	"mac 52:54:00:AB:CD:EF and 5254.00ab.cdef",
+	"https://deploy:hunter2@registry.acme.internal:5000/v2/app",
+	"user: suraj@web-1",
+	"login suraj ok",
+	"BILLING-API crashed",
+	"\u202eweb-1\u202c",
+	"addr \uff05\uff12\uff25 10&#x2e;0&#x2e;0&#x2e;5",
+}
+
 func TestRedactHiddenForms(t *testing.T) {
-	inputs := []string{
-		"panic: dial tcp 10.0.0.5:5432: connect: connection refused [recovered]",
-		`panic: runtime error: {"host":"web-7","addr":"[fe80::1%eth0]:22","token":"s3cr3tvalue"}`,
-		`panic(main.T{Host:"web-1", User:"suraj"})`,
-		"GET /api?access_token=opaque123&next=https://vault.corp.acme.io/x",
-		"redirect https%3A%2F%2Fvault.corp.acme.io%2Fv1%3Ftoken%3Ds3cr3t99",
-		"double %2531%2530.0.0.5",
-		"addr １０.０.０.５ host w​eb-1",
-		"mail ops＠acme.example and ops\\u0040acme.example",
-		`path \/home\/suraj\/app`,
-		"key " + fakeToken("Z2hwXw==") + fakeToken("MTZDN2U0MkYyOTJj") + "\n\t6912E7710c838347Ae178B4a",
-		"key " + fakeToken("Z2hwXw==") + fakeToken("MTZDN2U0MkYyOTJj") + "\\n6912E7710c838347Ae178B4a",
-		"WEB-1.LAN and Web-1 and web-1.",
-		"lookup bücher.acme.example failed",
-		"mac 52:54:00:AB:CD:EF and 5254.00ab.cdef",
-		"https://deploy:hunter2@registry.acme.internal:5000/v2/app",
-		"user: suraj@web-1",
-		"login suraj ok",
-		"BILLING-API crashed",
-		"‮web-1‬",
-	}
-	r := tableRedactor()
-	for _, in := range inputs {
+	r := tableRedactor(hiddenInputs...)
+	for _, in := range hiddenInputs {
 		got := r.text(in)
 		low := strings.ToLower(got)
 		for _, s := range seeded {
@@ -187,6 +241,62 @@ func TestRedactHiddenForms(t *testing.T) {
 				t.Errorf("text(%q) = %q still holds %q", in, got, s)
 			}
 		}
+	}
+}
+
+func probeRedactor(inputs ...string) *redactor {
+	return newRedactor([]string{"edge.acme.internal", "web-1"},
+		[]string{"acme", "billing-api", "registry.acme.internal:5000/team/app:1.2"}, inputs...)
+}
+
+var leakProbes = []struct {
+	in    string
+	leaks []string
+}{
+	{"node edge unreachable; edge:22; EDGE", []string{"edge"}},
+	{"network acme_default not found; volume acme_dbdata; container acme-web-1", []string{"acme", "web-1"}},
+	{"web-1_data billing-api-db billing-api2 svc.web-1 x.billing-api", []string{"web-1", "billing"}},
+	{"team/app restarted; app team/app:2.0 pulled", []string{"team/app"}},
+	{"pull access denied for teamx/billing, repository does not exist", []string{"teamx", "billing"}},
+	{"acme-billing:42 and myorg/my.app:2", []string{"acme", "billing", "myorg", "my.app"}},
+	{`Get "https://registry.corp.io:5000/v2/teamx/appy/manifests/latest": EOF`, []string{"teamx", "appy", "corp"}},
+	{`Post "` + discordURL + `": EOF`, []string{"123456789012345678", "AbCdEfGh"}},
+	{fakeToken("ZGlzY29yZC5jb20vYXBpL3dlYmhvb2tzLw==") + fakeToken("MTIzNDU2Nzg5MDEyMzQ1Njc4L0FiQ2RFZkdoSWpLbE1uT3BRclN0VXZXeFl6MDEyMzQ1Njc4OV8tQWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXowMTIzNDU="), []string{"AbCdEfGh"}},
+	{"post " + fakeToken("aHR0cHM6Ly9ob29rcy5zbGFjay5jb20vc2VydmljZXMv") + fakeToken("VDAxQUJDREVGL0IwMUFCQ0RFRi9hYmNkRUZHSGlqa2xNTk9QcXJzdFVWV1g=") + " failed", []string{"T01ABCDEF", "abcdEFGH"}},
+	{fakeToken("aG9va3Muc2xhY2suY29tL3NlcnZpY2VzLw==") + fakeToken("VDAxQUJDREVGL0IwMUFCQ0RFRi9hYmNkRUZHSGlqa2xNTk9QcXJzdFVWV1g="), []string{"T01ABCDEF", "abcdEFGH"}},
+	{"post https://ntfy.sh/acme-secret-topic-x9 failed", []string{"secret-topic"}},
+	{"key wJalrXUtnFEMI/abcd/bPxRfiCY3XAMPLEK5Yxyzq", []string{"wJalrXUtnFEMI", "bPxRfiCY3"}},
+	{"write ip6 ::->2001:db8::1: sendto: no route to host", []string{"2001", "db8"}},
+	{"ping fe80::5054:ff:feab:cdef: timeout", []string{"fe80", "5054"}},
+	{"error:2001:db8::1 bad", []string{"db8"}},
+	{"title: deploy failed for suraj", []string{"suraj"}},
+	{"msg: open /home/suraj/x: denied", []string{"suraj"}},
+}
+
+func TestReviewLeakProbes(t *testing.T) {
+	all := make([]string, len(leakProbes))
+	for i, p := range leakProbes {
+		all[i] = p.in
+	}
+	r := probeRedactor(all...)
+	for _, p := range leakProbes {
+		got := strings.ToLower(r.text(p.in))
+		for _, l := range p.leaks {
+			if strings.Contains(got, strings.ToLower(l)) {
+				t.Errorf("text(%q) = %q still holds %q", p.in, got, l)
+			}
+		}
+	}
+}
+
+func TestRedactionIsOrderFree(t *testing.T) {
+	parts := []string{"title: deploy failed for suraj", "msg: open /home/suraj/x: denied", realTrace}
+	r := tableRedactor(parts...)
+	a := []string{r.field("call", "suraj"), r.text(parts[0]), r.stack(parts[2]), r.text(parts[1]), r.field("call", "suraj")}
+	r2 := tableRedactor(parts[2], parts[1], parts[0])
+	b := []string{r2.field("call", "suraj"), r2.text(parts[0]), r2.stack(parts[2]), r2.text(parts[1]), r2.field("call", "suraj")}
+	if fmt.Sprint(a) != fmt.Sprint(b) || a[0] != a[4] || a[0] != "[removed]" || strings.Contains(a[1], "suraj") {
+		t.Errorf("order changed output:\n%q\n%q", a, b)
 	}
 }
 
@@ -208,19 +318,31 @@ created by net/http.(*Server).Serve in goroutine 1
 	/usr/local/go/src/net/http/server.go:3285 +0x4b4
 `
 
+const wantTrace = "github.com/InfoDiveLabs/trinetra/internal/trinetra.(*daemon).run(...)\n" +
+	"\tinternal/trinetra/daemon.go:812\n" +
+	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk.(*Plugin).dispatch(...)\n" +
+	"\tsdk/pluginsdk/server.go:120"
+
 func TestStackKeepsOnlyTrinetraFrames(t *testing.T) {
-	got := tableRedactor().stack(realTrace)
-	want := "github.com/InfoDiveLabs/trinetra/internal/trinetra.(*daemon).run(...)\n" +
-		"\tinternal/trinetra/daemon.go:812\n" +
-		"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk.(*Plugin).dispatch(...)\n" +
-		"\tsdk/pluginsdk/server.go:120"
-	if got != want {
-		t.Fatalf("stack:\n%s\nwant:\n%s", got, want)
+	got := tableRedactor(realTrace).stack(realTrace)
+	if got != wantTrace {
+		t.Fatalf("stack:\n%s\nwant:\n%s", got, wantTrace)
 	}
 	for _, s := range []string{"suraj", "/build/", "+0x1d", "goroutine", "0xc0001a2000", "acme", "10.0.0.5", "runtime", "net/http"} {
 		if strings.Contains(got, s) {
 			t.Errorf("stack holds %q", s)
 		}
+	}
+}
+
+func TestStackSurvivesTrinetraNamedHost(t *testing.T) {
+	r := newRedactor([]string{"trinetra", "daemon"}, []string{"trinetra", "infodivelabs", "pluginsdk"}, realTrace)
+	if got := r.stack(realTrace); got != wantTrace {
+		t.Fatalf("stack:\n%s\nwant:\n%s", got, wantTrace)
+	}
+	in := "pulled ghcr.io/infodivelabs/trinetra:0.8.0 then trinetra restarted; github.com/InfoDiveLabs/trinetra/sdk"
+	if got := r.text(in); got != in {
+		t.Errorf("text = %q", got)
 	}
 }
 
@@ -231,12 +353,16 @@ func TestStackPluginsAndCreatedBy(t *testing.T) {
 		"created by github.com/InfoDiveLabs/trinetra/internal/trinetra.(*sup).start in goroutine 1\n" +
 		"\t/home/suraj/trinetra/internal/trinetra/sup.go:9 +0x20\n" +
 		"github.com/InfoDiveLabs/trinetra/internal/evil.F\x00(0x1)\n" +
-		"\t/build/internal/evil/f.go:1 +0x1\n"
+		"\t/build/internal/evil/f.go:1 +0x1\n" +
+		"github.com/InfoDiveLabs/trinetra/internal/x.F10.0.0.5.acme.internal(0x1)\n" +
+		"\t/build/internal/x/f.go:1 +0x1\n" +
+		"github.com/InfoDiveLabs/trinetra/internal/x.G(0x1)\n" +
+		"\t/build/internal/x/web-1.go:1 +0x1\n"
 	want := "github.com/InfoDiveLabs/trinetra-plugins/plugins/issues.render(...)\n" +
 		"\tplugins/issues/page.go:40\n" +
 		"created by github.com/InfoDiveLabs/trinetra/internal/trinetra.(*sup).start\n" +
 		"\tinternal/trinetra/sup.go:9"
-	if got := tableRedactor().stack(in); got != want {
+	if got := tableRedactor(in).stack(in); got != want {
 		t.Fatalf("stack:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -244,17 +370,9 @@ func TestStackPluginsAndCreatedBy(t *testing.T) {
 func TestStackWithNoTrinetraFrames(t *testing.T) {
 	in := "goroutine 1 [running]:\nmain.main()\n\t/home/suraj/x/main.go:5 +0x1\n"
 	for _, s := range []string{in, "", "not a stack at all"} {
-		if got := tableRedactor().stack(s); got != "(no Trinetra frames)" {
+		if got := tableRedactor(s).stack(s); got != "(no Trinetra frames)" {
 			t.Errorf("stack(%q) = %q", s, got)
 		}
-	}
-}
-
-func TestStackTeachesUserNames(t *testing.T) {
-	r := tableRedactor()
-	r.stack(realTrace)
-	if got := r.text("owned by suraj"); got != "owned by [user]" {
-		t.Errorf("got %q", got)
 	}
 }
 
@@ -265,6 +383,8 @@ func TestFieldAllowList(t *testing.T) {
 		{"exit_code", "137", "137"},
 		{"signal", "killed", "killed"},
 		{"plugin_version", "0.1.0", "0.1.0"},
+		{"call", "Plugin.Errors", "Plugin.Errors"},
+		{"call", "Page.Render", "Page.Render"},
 		{"target", "billing-api", "[removed]"},
 		{"plugin", "uptime", "[removed]"},
 		{"kind", "<script>", "[removed]"},
@@ -285,47 +405,48 @@ func TestFieldAllowList(t *testing.T) {
 }
 
 func TestHostNumberingIsFirstSeen(t *testing.T) {
-	r := newRedactor([]string{"db.lan", "web-1", "DB.LAN", "web-1.lan", "", "node-9"}, []string{"worker", "billing-api", "worker"})
-	got := r.text("web-1 then db.lan then web-1.lan then node-9; worker and billing-api, worker")
-	want := "host-2 then host-1 then host-2 then host-3; name-1 and name-2, name-1"
+	r := newRedactor([]string{"db.lan", "web-1", "DB.LAN", "web-1.lan", "", "node-9", "edge.acme.internal"}, []string{"worker", "billing-api", "worker"})
+	got := r.text("web-1 then db.lan then web-1.lan then node-9; worker and billing-api, worker; edge")
+	want := "host-2 then host-1 then host-2 then host-3; name-1 and name-2, name-1; host-4"
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
 
 func TestShortNamesNotMatchedAsWords(t *testing.T) {
-	r := newRedactor([]string{"h1"}, []string{"db"})
-	in := "mounted sdb1, db is slow on h1"
+	r := newRedactor([]string{"h1", "app"}, []string{"db"})
+	in := "mounted sdb1, db is slow on h1 app"
 	if got := r.text(in); got != in {
 		t.Errorf("text = %q, want unchanged", got)
 	}
-	for _, v := range []string{"db", "DB", "h1"} {
+	for _, v := range []string{"db", "DB", "h1", "app"} {
 		if got := r.field("kind", v); got != "[removed]" {
 			t.Errorf("field(kind, %q) = %q", v, got)
 		}
 	}
 }
 
-func TestPlaceholderNamesDoNotRecurse(t *testing.T) {
-	r := newRedactor([]string{"host", "token"}, []string{"name", "image"})
-	got := r.text("host token name image [token] [host] [image]")
-	want := "host-1 host-2 name-1 name-2 [token] [host] [image]"
-	if got != want {
-		t.Errorf("got %q want %q", got, want)
-	}
-	if again := r.text(got); again != got {
-		t.Errorf("second pass %q", again)
+func TestPlaceholderNamesAreNeverLearned(t *testing.T) {
+	r := newRedactor([]string{"host", "token"}, []string{"name", "image", "path"})
+	in := "host token name image [token] [host] [image] host-1"
+	if got := r.text(in); got != in {
+		t.Errorf("got %q", got)
 	}
 }
 
 func timeText(t *testing.T, name, s string, limit time.Duration) {
 	t.Helper()
-	r := tableRedactor()
+	hosts := make([]string, 50)
+	for i := range hosts {
+		hosts[i] = fmt.Sprintf("node-%02d.acme.internal", i)
+	}
+	r := newRedactor(hosts, []string{"billing-api", "acme", "registry.acme.internal:5000/team/app:1.2"}, "/home/suraj/x")
 	start := time.Now()
 	r.text(s)
 	r.stack(s)
+	r.field("call", s)
 	if d := time.Since(start); d > limit {
-		t.Errorf("%s: %d bytes took %v, limit %v", name, len(s), d, limit)
+		t.Errorf("%q: %d bytes took %v, limit %v", name, len(s), d, limit)
 	}
 }
 
@@ -336,7 +457,15 @@ func TestRedactIsLinear(t *testing.T) {
 }
 
 func TestRedactBoundedOn64KiB(t *testing.T) {
-	for _, p := range []string{"a.", "1.", "eyJ", ":", "a:", "a@", "%25", "\\u", "/home/", "a-", "a\n", "0x", "[", "Bearer ", "k=", "1.1.1.1:", "ab:", "x/y:"} {
-		timeText(t, p, strings.Repeat(p, 64<<10/len(p)), time.Second*raceSlowdown)
+	classes := []string{
+		"ghp_", "eyJ", "eyJa.", "Bearer ", "Authorization: ", "password=", "password: ", "x-key: ", "?code=", "a", "aB3/", "aB3", fakeToken("LS0tLS1CRUdJTiA=") + fakeToken("UFJJVkFURSBLRVktLS0tLQ=="),
+		"a://", "https://a/", "a@", "a@b.", "ab:", "ab-", "a:", "::", "1:", "[", "[::1", "1.", "1.1.1.1:",
+		"/home/", "/Users/a/", "uid=1(", "sudo: a :", "user=", "suraj ",
+		"a.b/c:1@", "x/y:", "for a/", "a-1:", "web-1_", "acme_", "node-01.", "host=", "\"host\":\"",
+		"a.", "a.b.", "GHCR.IO ", "ghcr.io ", "Plugin.", "%25", "%ab", "&#46;", "&amp;", "\\u", "\\x2e", "\uff0e",
+		"a\n", "\\n", "a\n\t", "github.com/InfoDiveLabs/trinetra/internal/x.F()\n\t/x.go:1\n",
+	}
+	for _, p := range classes {
+		timeText(t, p, strings.Repeat(p, 64<<10/len(p)), 200*time.Millisecond*raceSlowdown)
 	}
 }

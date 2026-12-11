@@ -2,4 +2,4 @@
 
 package main
 
-const raceSlowdown = 10
+const raceSlowdown = 30
