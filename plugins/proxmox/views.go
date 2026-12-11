@@ -27,6 +27,14 @@ type view struct {
 	Problems []string
 	Now      time.Time
 	MaxAge   time.Duration
+	FullPct  float64
+}
+
+func (v *view) fullPct() float64 {
+	if v.FullPct <= 0 {
+		return defaultFullPct
+	}
+	return v.FullPct
 }
 
 func uptimeText(secs float64) string {
@@ -147,15 +155,19 @@ func emptyOr(s string) protocol.Cell {
 	return pluginsdk.TextCell(s)
 }
 
-func meter(p float64) protocol.Cell {
-	t := ""
+// fullTone is crit at the alert threshold, warn within 10 points below it and empty otherwise.
+func fullTone(p, full float64) string {
 	switch {
-	case p >= criticalFullPct:
-		t = "crit"
-	case p >= warnFullPct:
-		t = "warn"
+	case p >= full:
+		return "crit"
+	case p >= full-10:
+		return "warn"
 	}
-	return pluginsdk.MeterCell(pctText(p), min(max(p/100, 0), 1), t)
+	return ""
+}
+
+func meter(p, full float64) protocol.Cell {
+	return pluginsdk.MeterCell(pctText(p), min(max(p/100, 0), 1), fullTone(p, full))
 }
 
 func nodeTable(ns []Node) pluginsdk.Widget {
@@ -164,7 +176,7 @@ func nodeTable(ns []Node) pluginsdk.Widget {
 		{Label: "Status"},
 		{Label: "CPU", Align: "end"},
 		{Label: "Memory", Align: "end"},
-		{Label: "Uptime", Align: "end"},
+		{Label: "Uptime", Align: "end", Priority: "low"},
 	}
 	cells := make([][]protocol.Cell, 0, len(ns))
 	for _, n := range ns {
@@ -183,14 +195,14 @@ func nodeTable(ns []Node) pluginsdk.Widget {
 
 func guestTable(gs []Guest) pluginsdk.Widget {
 	cols := []pluginsdk.Column{
-		{Label: "VMID", Mono: true},
+		{Label: "VMID", Mono: true, Priority: "low"},
 		{Label: "Name", Priority: "title"},
 		{Label: "Type", Priority: "low"},
 		{Label: "Node", Priority: "low"},
 		{Label: "State"},
 		{Label: "CPU", Align: "end"},
 		{Label: "Memory", Align: "end"},
-		{Label: "Uptime", Align: "end"},
+		{Label: "Uptime", Align: "end", Priority: "low"},
 	}
 	cells := make([][]protocol.Cell, 0, len(gs))
 	for _, g := range gs {
@@ -212,7 +224,7 @@ func guestTable(gs []Guest) pluginsdk.Widget {
 	return pluginsdk.TypedTable("Guests", cols, cells)
 }
 
-func storageTable(ss []Storage) pluginsdk.Widget {
+func storageTable(ss []Storage, full float64) pluginsdk.Widget {
 	sorted := append([]Storage(nil), ss...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].UsedPct > sorted[j].UsedPct })
 	cols := []pluginsdk.Column{
@@ -220,7 +232,7 @@ func storageTable(ss []Storage) pluginsdk.Widget {
 		{Label: "Node", Priority: "low"},
 		{Label: "Type", Priority: "low"},
 		{Label: "Used", Align: "end"},
-		{Label: "Total", Align: "end"},
+		{Label: "Total", Align: "end", Priority: "low"},
 		{Label: "Used %"},
 		{Label: "Status"},
 	}
@@ -233,7 +245,7 @@ func storageTable(ss []Storage) pluginsdk.Widget {
 		used, tot, p := pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.EmptyCell()
 		status := pluginsdk.BadgeCell(s.Status, "muted")
 		if s.Active {
-			used, tot, p = pluginsdk.TextCell(bytesText(s.Used)), pluginsdk.TextCell(bytesText(s.Total)), meter(s.UsedPct)
+			used, tot, p = pluginsdk.TextCell(bytesText(s.Used)), pluginsdk.TextCell(bytesText(s.Total)), meter(s.UsedPct, full)
 			status = pluginsdk.BadgeCell(s.Status, "ok")
 		}
 		if s.Status == "" {
@@ -280,12 +292,13 @@ func backupWidgets(v *view) []pluginsdk.Widget {
 	if !p.Configured {
 		return nil
 	}
-	var out []pluginsdk.Widget
+	var out, recent, failedW []pluginsdk.Widget
+	full := v.fullPct()
 	if len(p.Datastores) > 0 {
 		cols := []pluginsdk.Column{
 			{Label: "Datastore", Priority: "title"},
 			{Label: "Used", Align: "end"},
-			{Label: "Total", Align: "end"},
+			{Label: "Total", Align: "end", Priority: "low"},
 			{Label: "Used %"},
 			{Label: "State"},
 			{Label: "Reason", Wrap: true, Priority: "low"},
@@ -296,13 +309,19 @@ func backupWidgets(v *view) []pluginsdk.Widget {
 				cells = append(cells, []protocol.Cell{pluginsdk.TextCell(d.Name), pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.BadgeCell("unavailable", "crit"), emptyOr(trunc(d.Reason(), 120))})
 				continue
 			}
-			cells = append(cells, []protocol.Cell{pluginsdk.TextCell(d.Name), pluginsdk.TextCell(bytesText(d.Used)), pluginsdk.TextCell(bytesText(d.Total)), meter(d.UsedPct), pluginsdk.BadgeCell("available", "ok"), pluginsdk.EmptyCell()})
+			cells = append(cells, []protocol.Cell{pluginsdk.TextCell(d.Name), pluginsdk.TextCell(bytesText(d.Used)), pluginsdk.TextCell(bytesText(d.Total)), meter(d.UsedPct, full), pluginsdk.BadgeCell("available", "ok"), pluginsdk.EmptyCell()})
 		}
 		out = append(out, pluginsdk.TypedTable("Backup datastores", cols, cells))
 	}
 	if len(p.Snaps) > 0 {
 		snaps := append([]Snap(nil), p.Snaps...)
-		sort.SliceStable(snaps, func(i, j int) bool { return snaps[i].Time > snaps[j].Time })
+		sort.SliceStable(snaps, func(i, j int) bool {
+			fi, fj := snaps[i].Verify == "failed", snaps[j].Verify == "failed"
+			if fi != fj {
+				return fi
+			}
+			return snaps[i].Time > snaps[j].Time
+		})
 		if len(snaps) > recentBackups {
 			snaps = snaps[:recentBackups]
 		}
@@ -328,7 +347,7 @@ func backupWidgets(v *view) []pluginsdk.Widget {
 			}
 			cells = append(cells, []protocol.Cell{pluginsdk.TextCell(whenText(s.Time) + " UTC"), pluginsdk.TextCell(s.Store), pluginsdk.TextCell(groupLabel(s.NS, s.Type, s.ID)), emptyOr(s.Comment), pluginsdk.TextCell(bytesText(s.Size)), ver})
 		}
-		out = append(out, pluginsdk.TypedTable("Recent backups", cols, cells))
+		recent = append(recent, pluginsdk.TypedTable("Recent backups", cols, cells))
 	}
 	failed := failedBackups(p, v.Now, v.maxAge())
 	var ft []BackupTask
@@ -354,9 +373,10 @@ func backupWidgets(v *view) []pluginsdk.Widget {
 			}
 			cells = append(cells, []protocol.Cell{pluginsdk.TextCell(whenText(t.Start) + " UTC"), pluginsdk.TextCell(t.Store), who, emptyOr(trunc(t.Status, 160))})
 		}
-		out = append(out, pluginsdk.TypedTable("Failed backup tasks", cols, cells))
+		failedW = append(failedW, pluginsdk.TypedTable("Failed backup tasks", cols, cells))
 	}
-	return out
+	out = append(out, failedW...)
+	return append(out, recent...)
 }
 
 func (v *view) maxAge() time.Duration {
@@ -391,6 +411,9 @@ func pageWidgets(v *view) ([]pluginsdk.Widget, string) {
 	if len(v.Problems) > 0 {
 		out = append(out, warningLine("Problems", v.Problems))
 	}
+	if a := v.attention(); len(a) > 0 {
+		out = append(out, warningLine("Needs attention", a))
+	}
 	if n := v.notes(extra...); len(n) > 0 {
 		out = append(out, warningLine("Notes", n))
 	}
@@ -401,23 +424,68 @@ func pageWidgets(v *view) ([]pluginsdk.Widget, string) {
 		if len(guests) > 0 {
 			out = append(out, guestTable(guests))
 		}
-		out = append(out, cpuCharts(v)...)
 		if len(d.PVE.Storage) > 0 {
-			out = append(out, storageTable(d.PVE.Storage))
+			out = append(out, storageTable(d.PVE.Storage, v.fullPct()))
 		}
 	}
 	out = append(out, backupWidgets(v)...)
+	if d.PVE.Configured {
+		out = append(out, cpuCharts(v)...)
+	}
 	return out, ""
 }
 
-func tone(p float64) string {
-	switch {
-	case p >= criticalFullPct:
-		return "crit"
-	case p >= warnFullPct:
-		return "warn"
+func tone(p, full float64) string {
+	if t := fullTone(p, full); t != "" {
+		return t
 	}
 	return "ok"
+}
+
+// attention lists what is wrong right now so the page can lead with it.
+func (v *view) attention() []string {
+	d := v.Data
+	var out []string
+	var off []string
+	for _, n := range d.PVE.Nodes {
+		if !n.Online {
+			off = append(off, n.Name+" offline")
+		}
+	}
+	if len(off) > 0 {
+		out = append(out, strings.Join(off, ", "))
+	}
+	if d.PBS.Configured {
+		n := 0
+		for _, ts := range failedBackups(&d.PBS, v.Now, v.maxAge()) {
+			n += len(ts)
+		}
+		if n > 0 {
+			out = append(out, plural(n, "failed backup"))
+		}
+		if n := len(staleBackups(d, v.Now, v.maxAge())); n > 0 {
+			out = append(out, plural(n, "stale backup"))
+		}
+	}
+	if name, pct, ok := v.fullest(); ok && fullTone(pct, v.fullPct()) != "" {
+		out = append(out, fmt.Sprintf("%s %.0f%% full", name, pct))
+	}
+	return out
+}
+
+// fullest is the fullest active PVE storage or available PBS datastore.
+func (v *view) fullest() (name string, pct float64, ok bool) {
+	for _, s := range v.Data.PVE.Storage {
+		if s.Active && (!ok || s.UsedPct > pct) {
+			name, pct, ok = s.ID, s.UsedPct, true
+		}
+	}
+	for _, ds := range v.Data.PBS.Datastores {
+		if !ds.Unavailable && (!ok || ds.UsedPct > pct) {
+			name, pct, ok = ds.Name, ds.UsedPct, true
+		}
+	}
+	return
 }
 
 // panelWidgets renders the dashboard panel; unconfigured or before the first poll it is empty.
@@ -456,18 +524,11 @@ func panelWidgets(v *view) []pluginsdk.Widget {
 		if d.PVE.NodesErr == nil || len(d.PVE.Nodes) > 0 {
 			out = append(out, pluginsdk.StatTone(pluginsdk.Stat("Nodes online", fmt.Sprintf("%d of %d", online, len(d.PVE.Nodes)), ""), nodeTone))
 		}
-		full, any := 0.0, false
-		for _, s := range d.PVE.Storage {
-			if s.Active {
-				any = true
-				if s.UsedPct > full {
-					full = s.UsedPct
-				}
-			}
-		}
-		if any {
-			out = append(out, pluginsdk.StatTone(pluginsdk.Stat("Fullest storage", fmt.Sprintf("%.0f%%", full), ""), tone(full)))
-		}
+	}
+	if name, pct, ok := v.fullest(); ok {
+		w := pluginsdk.Stat("Fullest storage", fmt.Sprintf("%.0f%%", pct), "")
+		w.Stat.Hint = name
+		out = append(out, pluginsdk.StatTone(w, tone(pct, v.fullPct())))
 	}
 	if d.PBS.Configured && (d.PBS.TaskErr == nil || len(d.PBS.Tasks) > 0) {
 		failed := len(failedBackups(&d.PBS, v.Now, v.maxAge()))

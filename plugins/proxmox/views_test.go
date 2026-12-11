@@ -103,7 +103,7 @@ func TestClusterPage(t *testing.T) {
 			t.Errorf("guest column %d not end-aligned", i)
 		}
 	}
-	if bk := find(ws, "Recent backups"); bk == nil || len(bk.Table.Cells) != 7 || bk.Table.Cells[0][2].Text != "vm/555" {
+	if bk := find(ws, "Recent backups"); bk == nil || len(bk.Table.Cells) != 7 || cellRow(bk, "") != nil || bk.Table.Cells[0][5].Text != "failed" {
 		t.Fatalf("backups = %+v", bk)
 	}
 	if ds := find(ws, "Backup datastores"); ds == nil || len(ds.Table.Cells) != 2 {
@@ -129,7 +129,7 @@ func TestStorageMeter(t *testing.T) {
 		{ID: "zero", Node: "n", Type: "dir", Status: "available", Active: true, UsedPct: 0},
 		{ID: "off", Node: "n", Type: "dir", Status: "unavailable"},
 	}
-	w := storageTable(ss)
+	w := storageTable(ss, 97)
 	used := len(w.Table.Cols) - 2
 	if w.Table.Cols[used].Label != "Used %" {
 		t.Fatalf("cols = %+v", w.Table.Cols)
@@ -257,7 +257,7 @@ func TestOverviewPanel(t *testing.T) {
 	if s := stats["Nodes online"]; s == nil || s.Value != "2 of 2" || s.Tone != "ok" {
 		t.Fatalf("nodes stat = %+v", s)
 	}
-	if s := stats["Fullest storage"]; s == nil || s.Value != "88%" || s.Tone != "ok" {
+	if s := stats["Fullest storage"]; s == nil || s.Value != "95%" || s.Hint != "offsite" || s.Tone != "crit" {
 		t.Fatalf("storage stat = %+v", s)
 	}
 	if s := stats["Backup problems"]; s == nil || s.Value != "3" || s.Tone != "crit" && s.Tone != "warn" {

@@ -100,7 +100,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Proxmox settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "cluster", "title": "Proxmox", "min_role": "viewer", "icon": "server", "order": 40},
+      {"slot": "nav.page", "id": "cluster", "title": "Proxmox", "min_role": "viewer", "icon": "server", "section": "monitor", "order": 40},
       {"slot": "dashboard.panel", "id": "overview", "title": "Proxmox overview", "min_role": "viewer"}
     ]
   }
