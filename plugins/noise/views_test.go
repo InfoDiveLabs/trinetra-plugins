@@ -46,7 +46,7 @@ func TestNoisePageIsOneTable(t *testing.T) {
 		{Key: "a&b=c", Fires: 9, Cycles: 4, Flapping: true, MedianTTR: 30, FastShare: 1, Suggestions: []string{"Raise."}},
 		{Key: "open", Fires: 1},
 	}
-	ws := pageWidgets(stats)
+	ws := pageWidgets(result{loaded: true, stats: stats}, "")
 	if len(ws) != 1 || ws[0].Kind != protocol.WidgetTable || ws[0].Table.Cols == nil {
 		t.Fatalf("widgets = %+v", ws)
 	}
@@ -78,8 +78,8 @@ func TestNoisePageIsOneTable(t *testing.T) {
 	if !o[2].Empty || !o[3].Empty || !o[4].Empty || !o[5].Empty {
 		t.Errorf("empty cells = %+v", o)
 	}
-	if len(pageWidgets(nil)) != 0 {
-		t.Error("no history should give zero widgets")
+	if len(pageWidgets(result{}, "")) != 0 {
+		t.Error("before the first read there is nothing to say")
 	}
 }
 
@@ -88,8 +88,8 @@ func TestNoisePageCapsRows(t *testing.T) {
 	for i := 0; i < maxRows+5; i++ {
 		st = append(st, alertStat{Key: fmt.Sprintf("k%03d", i), Fires: 1})
 	}
-	ws := pageWidgets(st)
-	if len(ws) != 1 || len(ws[0].Table.Cells) != maxRows {
+	ws := pageWidgets(result{loaded: true, stats: st}, "")
+	if len(ws) != 2 || len(ws[0].Table.Cells) != maxRows {
 		t.Fatalf("widgets = %d", len(ws))
 	}
 }

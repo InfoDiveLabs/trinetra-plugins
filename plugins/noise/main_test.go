@@ -116,11 +116,57 @@ func TestEmptyHistoryShowsNothing(t *testing.T) {
 	h, a := newEnv(t, perms)
 	a.recompute()
 	res, err := h.Render("noise", protocol.SlotContext{})
-	if err != nil || len(res.Widgets) != 0 {
+	if err != nil || len(res.Widgets) != 1 || res.Widgets[0].Text == nil || res.Widgets[0].Text.Text != "No alerts fired in the last 7 days." {
 		t.Fatalf("widgets = %+v err=%v", res.Widgets, err)
 	}
 	if st := h.Status(); st.State != "ok" {
 		t.Errorf("status = %+v", st)
+	}
+}
+
+func TestFailedFirstReadSaysSo(t *testing.T) {
+	h, a := newEnv(t, nil)
+	a.recompute()
+	res, err := h.Render("noise", protocol.SlotContext{})
+	if err != nil || len(res.Widgets) != 1 {
+		t.Fatalf("widgets = %+v err=%v", res.Widgets, err)
+	}
+	w := res.Widgets[0]
+	if w.Title != "Alert history unavailable" || w.Text == nil || !strings.Contains(w.Text.Text, "ould not read alert history") || !strings.Contains(w.Text.Text, "retried") {
+		t.Errorf("widget = %+v", w)
+	}
+}
+
+func TestTruncatedHistoryIsNamed(t *testing.T) {
+	h, a := newEnv(t, nil)
+	a.mu.Lock()
+	a.res = result{loaded: true, truncated: true, oldest: t0, stats: []alertStat{{Key: "k", Fires: 2}}}
+	a.mu.Unlock()
+	res, err := h.Render("noise", protocol.SlotContext{})
+	if err != nil || len(res.Widgets) != 2 {
+		t.Fatalf("widgets = %+v err=%v", res.Widgets, err)
+	}
+	w := res.Widgets[0]
+	if w.Title != "History cut off" || w.Text == nil || !strings.Contains(w.Text.Text, "Only alerts since ") || !strings.Contains(w.Text.Text, "20000 events") {
+		t.Errorf("widget = %+v", w)
+	}
+}
+
+func TestRowsBeyondTheCapAreCounted(t *testing.T) {
+	h, a := newEnv(t, nil)
+	var st []alertStat
+	for i := 0; i < maxRows+5; i++ {
+		st = append(st, alertStat{Key: fmt.Sprintf("k%03d", i), Fires: 1})
+	}
+	a.mu.Lock()
+	a.res = result{loaded: true, stats: st}
+	a.mu.Unlock()
+	res, err := h.Render("noise", protocol.SlotContext{})
+	if err != nil || len(res.Widgets) != 2 {
+		t.Fatalf("widgets = %+v err=%v", res.Widgets, err)
+	}
+	if got := res.Widgets[1].Text; got == nil || got.Text != "5 more alerts with fewer fires are not shown." {
+		t.Errorf("note = %+v", res.Widgets[1])
 	}
 }
 
@@ -143,7 +189,7 @@ func TestHistoryErrorReportsDegradedAndKeepsOldResults(t *testing.T) {
 	a.mu.Unlock()
 	a.recompute()
 	res, err := h.Render("noise", protocol.SlotContext{})
-	if err != nil || len(res.Widgets) != 1 || res.Widgets[0].Table.Cells[0][0].Text != "k" {
+	if err != nil || len(res.Widgets) != 2 || res.Widgets[0].Title != "Alert history unavailable" || res.Widgets[1].Table.Cells[0][0].Text != "k" {
 		t.Fatalf("old results dropped on error: %+v err=%v", res.Widgets, err)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
@@ -40,10 +41,21 @@ func sectionWidgets(s alertStat, ok bool) []pluginsdk.Widget {
 	return out
 }
 
-// pageWidgets is the suggestions page: one table, one row per alert key, most fires first.
-func pageWidgets(stats []alertStat) []pluginsdk.Widget {
+// pageWidgets is the suggestions page: notes about the data, then one table with a row per alert key, most fires first.
+func pageWidgets(res result, problem string) []pluginsdk.Widget {
+	var out []pluginsdk.Widget
+	if problem != "" {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Alert history unavailable", strings.ToUpper(problem[:1])+problem[1:]+". It is retried every 15 minutes.")))
+	}
+	stats := res.stats
+	if res.loaded && res.truncated {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("History cut off", fmt.Sprintf("Only alerts since %s are counted: the history stops at %d events.", time.Unix(res.oldest, 0).UTC().Format("2 Jan 15:04 UTC"), maxPages*pageSize))))
+	}
 	if len(stats) == 0 {
-		return nil
+		if res.loaded {
+			out = append(out, pluginsdk.Compact(pluginsdk.Text("", "No alerts fired in the last 7 days.")))
+		}
+		return out
 	}
 	cols := []protocol.Column{
 		{Label: "Alert", Priority: "title"},
@@ -74,5 +86,9 @@ func pageWidgets(stats []alertStat) []pluginsdk.Widget {
 			pluginsdk.TextCell(fmt.Sprint(s.Fires)), flap, ttr, fast, sug,
 		})
 	}
-	return []pluginsdk.Widget{pluginsdk.TypedTable("Last 7 days, most fires first", cols, cells)}
+	out = append(out, pluginsdk.TypedTable("Last 7 days, most fires first", cols, cells))
+	if n := len(stats) - maxRows; n > 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("", fmt.Sprintf("%d more %s with fewer fires are not shown.", n, plural(n, "alert", "alerts")))))
+	}
+	return out
 }

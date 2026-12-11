@@ -49,13 +49,13 @@ func newApp() *app {
 	a := &app{p: pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON}), now: time.Now, loc: time.Local}
 	a.p.HandleSlot("noise", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
 		a.mu.Lock()
-		res := a.res
+		res, problem := a.res, a.problem
 		a.mu.Unlock()
 		if key, ok := req.Context.Params["alert"]; ok || req.Slot == manifest.SlotAlertSection {
 			s, found := res.byKey[key]
 			return sectionWidgets(s, found), nil
 		}
-		return pageWidgets(res.stats), nil
+		return pageWidgets(res, problem), nil
 	})
 	a.p.HandleRows("noise", a.rows)
 	return a
@@ -82,7 +82,7 @@ func (a *app) recompute() {
 	a.res = result{at: now, stats: stats, byKey: byKey, events: len(recs), truncated: truncated, oldest: oldest, loaded: true}
 	a.problem = ""
 	a.mu.Unlock()
-	msg := fmt.Sprintf("%d alerts seen in the last 7 days", len(stats))
+	msg := fmt.Sprintf("%d %s seen in the last 7 days", len(stats), plural(len(stats), "alert", "alerts"))
 	if truncated {
 		_ = a.p.ReportStatus("degraded", msg+"; history was cut off at "+fmt.Sprint(maxPages*pageSize)+" events")
 		return
