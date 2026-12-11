@@ -64,18 +64,22 @@ func newApp(prober *Prober) *app {
 	a.sched = NewScheduler(prober.Run, a.onResult)
 	a.p.OnConfig(a.apply)
 	a.p.HandleValidateConfig(validateConfig)
-	a.p.HandleSlot("checks", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
+	a.p.HandleSlotState("checks", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
 		cs, res := a.store.Snapshot()
-		out := append(ChecksPage(cs, res, a.notes()), Objectives(cs, a.sloSnapshot())...)
 		nodes, cells := a.locations.snapshot(a.now())
-		return append(out, LocationTables(cs, nodes, cells)...), nil
+		ws, state := pageWidgets(cs, res, a.notes(), a.sloSnapshot(), nodes, cells)
+		return ws, state, nil
 	})
 	a.p.Serve("checks@1", "list", func(ctx context.Context, callerID string, req json.RawMessage) (any, error) {
 		return a.listChecks(), nil
 	})
 	a.p.HandleSlot("overview", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
 		cs, res := a.store.Snapshot()
-		return Overview(cs, res), nil
+		return panelWidgets(cs, res), nil
+	})
+	a.p.HandleSlot("down", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
+		cs, res := a.store.Snapshot()
+		return statWidget(downCount(cs, res), len(cs)), nil
 	})
 	return a
 }

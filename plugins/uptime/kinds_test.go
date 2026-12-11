@@ -545,7 +545,7 @@ func TestNewKindsAgainstFakeHost(t *testing.T) {
 		}
 	}
 	cs, res := a.store.Snapshot()
-	if page := ChecksPage(cs, res, a.notes()); len(page) != 2 {
+	if page, _ := ChecksPage(cs, res, a.notes(), nil); len(page) != 2 {
 		t.Fatalf("page = %+v", page)
 	}
 }

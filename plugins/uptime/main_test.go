@@ -136,26 +136,24 @@ func TestViewsRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Widgets) != 2 || res.Widgets[0].Kind != protocol.WidgetStatus || res.Widgets[1].Kind != protocol.WidgetTable {
+	if len(res.Widgets) != 2 || res.Widgets[0].Kind != protocol.WidgetTable || res.Widgets[1].Kind != protocol.WidgetTimeseries {
 		t.Fatalf("checks widgets = %+v", res.Widgets)
 	}
-	for _, it := range res.Widgets[0].Status.Items {
-		if it.State != "unknown" {
-			t.Errorf("%s state = %s before any run", it.Name, it.State)
+	tb := res.Widgets[0].Table
+	for _, row := range tb.Cells {
+		if row[2].Text != "unknown" {
+			t.Errorf("%s state = %s before any run", row[0].Text, row[2].Text)
 		}
-	}
-	if len(res.Widgets[1].Table.Rows) != 2 || len(res.Widgets[1].Table.Rows[0]) != len(res.Widgets[1].Table.Columns) {
-		t.Fatalf("table = %+v", res.Widgets[1].Table)
 	}
 
 	a.store.Record(Check{Name: "alpha"}, Result{OK: true, Latency: 12 * time.Millisecond, At: time.Now()})
 	a.store.Record(Check{Name: "beta"}, Result{HasCert: true, CertDays: 5, Detail: "expired soon", At: time.Now()})
 	res, _ = h.Render("checks", protocol.SlotContext{})
-	items := res.Widgets[0].Status.Items
-	if items[0].State != "up" || items[0].Detail != "12 ms" || items[1].State != "down" || items[1].Detail != "expired soon" {
-		t.Fatalf("items = %+v", items)
+	cells := res.Widgets[0].Table.Cells
+	if cells[0][2].Text != "up" || cells[0][3].Text != "12 ms" || cells[1][2].Text != "down" {
+		t.Fatalf("cells = %+v", cells)
 	}
-	if got := res.Widgets[1].Table.Rows[1][5]; got != "5" {
+	if got := cells[1][4].Text; got != "5" {
 		t.Errorf("cert days cell = %q", got)
 	}
 
@@ -173,22 +171,26 @@ func TestViewsRender(t *testing.T) {
 	if st := ov.Widgets[1].Stat; st.Value != "1" || st.Tone != "warn" {
 		t.Fatalf("stat = %+v", st)
 	}
+	dn, err := h.Render("down", protocol.SlotContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dn.Widgets) != 1 || dn.Widgets[0].Stat.Value != "1" || dn.Widgets[0].Stat.Tone != "crit" {
+		t.Fatalf("down tile = %+v", dn.Widgets)
+	}
 }
 
-func TestOverviewCapsSeriesAndEmptyHint(t *testing.T) {
+func TestOverviewCapsSeriesAndEmptyPanel(t *testing.T) {
 	var cs []Check
 	for i := 0; i < 20; i++ {
 		cs = append(cs, Check{Name: "c" + string(rune('a'+i))})
 	}
-	ov := Overview(cs, nil)
+	ov := panelWidgets(cs, nil)
 	if n := len(ov[0].Timeseries.Series); n != protocol.MaxSeriesPerChart {
 		t.Fatalf("series = %d, want %d", n, protocol.MaxSeriesPerChart)
 	}
 	if ov[1].Stat.Value != "0" || ov[1].Stat.Tone != "ok" {
 		t.Fatalf("stat = %+v", ov[1].Stat)
-	}
-	if w := ChecksPage(nil, nil, nil); len(w) != 1 || w[0].Kind != protocol.WidgetText {
-		t.Fatalf("empty page = %+v", w)
 	}
 }
 

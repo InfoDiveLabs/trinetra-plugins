@@ -54,8 +54,6 @@ func (s *Store) Snapshot() ([]Check, map[string]Result) {
 	return append([]Check(nil), s.checks...), res
 }
 
-const emptyHint = "No checks configured. Add lines in the plugin settings, for example: http https://example.com"
-
 func latencyText(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) + " ms" }
 
 // Notes carries the plugin's limit warnings into the checks page.
@@ -64,55 +62,27 @@ type Notes struct {
 	Unrecorded map[string]bool
 }
 
-// ChecksPage renders the nav page: limit notes, a status list and a detail table.
-func ChecksPage(checks []Check, res map[string]Result, n *Notes) []pluginsdk.Widget {
-	if len(checks) == 0 {
-		return []pluginsdk.Widget{pluginsdk.Text("Uptime", emptyHint)}
+func stateCell(r Result, ran bool) pluginsdk.Cell {
+	switch {
+	case !ran:
+		return pluginsdk.BadgeCell("unknown", "muted")
+	case r.OK:
+		return pluginsdk.BadgeCell("up", "ok")
 	}
-	items := make([]pluginsdk.StatusItem, 0, len(checks))
-	rows := make([][]string, 0, len(checks))
-	for _, c := range checks {
-		r, ran := res[c.Name]
-		item := pluginsdk.StatusItem{Name: c.Name, State: "unknown", Detail: "waiting for first run"}
-		row := []string{c.Name, string(c.Kind), c.Target, "never", "-", "-"}
-		if ran {
-			item.State = "down"
-			item.Detail = r.Detail
-			if r.OK {
-				item.State = "up"
-				item.Detail = latencyText(r.Latency)
-			}
-			row[3] = r.At.UTC().Format("2006-01-02 15:04:05 UTC")
-			if r.OK {
-				row[4] = latencyText(r.Latency)
-			}
-			if r.HasCert {
-				row[5] = fmt.Sprintf("%.0f", r.CertDays)
-			}
-			if r.HasDomain {
-				row[5] = fmt.Sprintf("%.0f", r.DomainDays)
-			}
-		}
-		if n != nil && n.Unrecorded[c.Name] {
-			item.Detail = strings.TrimSpace(item.Detail + " (not recorded: series limit)")
-		}
-		items = append(items, item)
-		rows = append(rows, row)
-	}
-	var out []pluginsdk.Widget
-	if n != nil && len(n.Lines) > 0 {
-		out = append(out, pluginsdk.Text("Limits", strings.Join(n.Lines, "\n")))
-	}
-	return append(out,
-		pluginsdk.Status("Checks", items...),
-		pluginsdk.Table("Details", []string{"Name", "Kind", "Target", "Last check", "Latency", "Days left"}, rows))
+	return pluginsdk.BadgeCell("down", "crit")
 }
 
-// Overview renders the dashboard panel: combined latency graph and the expiring-certs stat.
-func Overview(checks []Check, res map[string]Result) []pluginsdk.Widget {
-	if len(checks) == 0 {
-		return []pluginsdk.Widget{pluginsdk.Text("Uptime overview", emptyHint)}
+func daysCell(r Result, ran bool) pluginsdk.Cell {
+	switch {
+	case ran && r.HasDomain:
+		return pluginsdk.TextCell(fmt.Sprintf("%.0f", r.DomainDays))
+	case ran && r.HasCert:
+		return pluginsdk.TextCell(fmt.Sprintf("%.0f", r.CertDays))
 	}
+	return pluginsdk.EmptyCell()
+}
+
+func latencySeries(checks []Check) []pluginsdk.SeriesRef {
 	var series []pluginsdk.SeriesRef
 	for _, c := range checks {
 		if len(series) == pluginsdk.MaxSeriesPerChart {
@@ -123,19 +93,98 @@ func Overview(checks []Check, res map[string]Result) []pluginsdk.Widget {
 		}
 		series = append(series, pluginsdk.Series(seriesNames(c)[1], c.Name))
 	}
+	return series
+}
+
+// ChecksPage renders the checks table, the latency chart and the objectives; with no checks it returns nothing and state "unconfigured".
+func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]SLOState) ([]pluginsdk.Widget, string) {
+	if len(checks) == 0 {
+		return nil, "unconfigured"
+	}
+	cols := []pluginsdk.Column{
+		{Label: "Check", Priority: "title"},
+		{Label: "Type"},
+		{Label: "State"},
+		{Label: "Latency", Align: "end", Mono: true},
+		{Label: "Days left", Align: "end"},
+		{Label: "Target", Wrap: true, Priority: "low"},
+	}
+	cells := make([][]pluginsdk.Cell, 0, len(checks))
+	for _, c := range checks {
+		r, ran := res[c.Name]
+		lat := pluginsdk.EmptyCell()
+		if ran && r.OK {
+			lat = pluginsdk.TextCell(latencyText(r.Latency))
+		}
+		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(c.Name), pluginsdk.TextCell(string(c.Kind)), stateCell(r, ran), lat, daysCell(r, ran), pluginsdk.TextCell(c.Target)})
+	}
+	var out []pluginsdk.Widget
+	if n != nil && len(n.Lines) > 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Limits", strings.Join(n.Lines, "\n"))))
+	}
+	out = append(out, pluginsdk.TypedTable("Details", cols, cells))
+	if series := latencySeries(checks); len(series) > 0 {
+		out = append(out, pluginsdk.Timeseries("Latency", "ms", series...))
+	}
+	return append(out, Objectives(checks, slo)...), ""
+}
+
+// pageWidgets assembles the checks page; location tables are capped so the page never exceeds the widget limit.
+func pageWidgets(checks []Check, res map[string]Result, n *Notes, slo map[string]SLOState, nodes []locNode, cells map[string]map[string]string) ([]pluginsdk.Widget, string) {
+	ws, state := ChecksPage(checks, res, n, slo)
+	if state != "" {
+		return nil, state
+	}
+	ws = append(ws, LocationTables(checks, nodes, cells)...)
+	return ws[:min(len(ws), pluginsdk.MaxWidgetsPerSlot)], ""
+}
+
+func downCount(checks []Check, res map[string]Result) int {
+	down := 0
+	for _, c := range checks {
+		if r, ran := res[c.Name]; ran && !r.OK {
+			down++
+		}
+	}
+	return down
+}
+
+// panelWidgets renders the dashboard panel: the latency chart and the expiring-certs stat in one card; no checks, no widgets.
+func panelWidgets(checks []Check, res map[string]Result) []pluginsdk.Widget {
+	if len(checks) == 0 {
+		return nil
+	}
 	n := 0
 	for _, r := range res {
 		if r.HasCert && r.CertDays < certHorizonDays {
 			n++
 		}
 	}
-	stat := pluginsdk.Stat(fmt.Sprintf("Certs expiring within %d days", certHorizonDays), strconv.Itoa(n), "")
+	stat := pluginsdk.Stat("", strconv.Itoa(n), "")
+	stat.Stat.Hint = fmt.Sprintf("certs expiring within %d days", certHorizonDays)
 	tone := "ok"
 	if n > 0 {
 		tone = "warn"
 	}
-	return []pluginsdk.Widget{
-		pluginsdk.Timeseries("Latency", "ms", series...),
-		pluginsdk.StatTone(stat, tone),
+	var ws []pluginsdk.Widget
+	if series := latencySeries(checks); len(series) > 0 {
+		ws = append(ws, pluginsdk.Bare(pluginsdk.Timeseries("", "ms", series...)))
 	}
+	ws = append(ws, pluginsdk.Bare(pluginsdk.StatTone(stat, tone)))
+	return pluginsdk.Grouped("uptime", ws...)
+}
+
+// statWidget is the dashboard tile counting checks that are down; no checks, no tile.
+func statWidget(down, total int) []pluginsdk.Widget {
+	if total == 0 {
+		return nil
+	}
+	w := pluginsdk.Stat("", strconv.Itoa(down), "")
+	w.Stat.Hint = fmt.Sprintf("of %d checks", total)
+	w.Stat.Href = pluginsdk.RefPage("checks")
+	tone := "ok"
+	if down > 0 {
+		tone = "crit"
+	}
+	return []pluginsdk.Widget{pluginsdk.StatTone(w, tone)}
 }

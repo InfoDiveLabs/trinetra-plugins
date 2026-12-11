@@ -79,7 +79,19 @@ func (e *locEnv) table() ([]string, [][]string) {
 	}
 	for _, w := range res.Widgets {
 		if w.Kind == protocol.WidgetTable && w.Title == "By location" {
-			return w.Table.Columns, w.Table.Rows
+			var cols []string
+			for _, c := range w.Table.Cols {
+				cols = append(cols, c.Label)
+			}
+			var rows [][]string
+			for _, r := range w.Table.Cells {
+				var row []string
+				for _, c := range r {
+					row = append(row, c.Text)
+				}
+				rows = append(rows, row)
+			}
+			return cols, rows
 		}
 	}
 	return nil, nil
@@ -267,8 +279,8 @@ func TestLocationTablesSplitWideFleets(t *testing.T) {
 		t.Fatalf("%d tables for 25 nodes, want 3", len(ws))
 	}
 	for _, w := range ws {
-		if len(w.Table.Columns) > pluginsdk.MaxTableColumns {
-			t.Fatalf("%d columns", len(w.Table.Columns))
+		if len(w.Table.Cols) > pluginsdk.MaxTableColumns {
+			t.Fatalf("%d columns", len(w.Table.Cols))
 		}
 	}
 }

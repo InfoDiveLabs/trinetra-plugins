@@ -412,7 +412,19 @@ func objectivesTable(t *testing.T, h *pluginsdktest.FakeHost) ([]string, [][]str
 	}
 	for _, w := range res.Widgets {
 		if w.Kind == protocol.WidgetTable && w.Title == "Objectives" {
-			return w.Table.Columns, w.Table.Rows
+			var cols []string
+			for _, c := range w.Table.Cols {
+				cols = append(cols, c.Label)
+			}
+			var rows [][]string
+			for _, r := range w.Table.Cells {
+				var row []string
+				for _, c := range r {
+					row = append(row, c.Text)
+				}
+				rows = append(rows, row)
+			}
+			return cols, rows
 		}
 	}
 	return nil, nil
@@ -457,7 +469,7 @@ func TestObjectivesStates(t *testing.T) {
 		{SLOState{Checked: true, Verdict: SLOVerdict{HasBudget: true, Remaining: 40}}, "ok"},
 	} {
 		ws := Objectives([]Check{c}, map[string]SLOState{"web": tc.st})
-		if got := ws[0].Table.Rows[0][6]; got != tc.want {
+		if got := ws[0].Table.Cells[0][6].Text; got != tc.want {
 			t.Errorf("state = %q, want %q", got, tc.want)
 		}
 	}

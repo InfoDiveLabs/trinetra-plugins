@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -265,32 +266,45 @@ func (a *app) locationLoop(ctx context.Context) {
 	}
 }
 
-// LocationTables renders the by-location grids, at most one table's worth of node columns each.
+const maxLocationTables = 8
+
+func locationCell(s string) pluginsdk.Cell {
+	switch s {
+	case locUp:
+		return pluginsdk.BadgeCell(locUp, "ok")
+	case locDown:
+		return pluginsdk.BadgeCell(locDown, "crit")
+	}
+	return pluginsdk.BadgeCell(locUnknown, "muted")
+}
+
+// LocationTables renders the by-location grids, one table per 11 locations and at most maxLocationTables, with a note when locations are left out.
 func LocationTables(checks []Check, nodes []locNode, cells map[string]map[string]string) []pluginsdk.Widget {
 	if len(nodes) < 2 || len(checks) == 0 {
 		return nil
 	}
 	per := pluginsdk.MaxTableColumns - 1
 	var out []pluginsdk.Widget
-	for from := 0; from < len(nodes); from += per {
+	for from := 0; from < len(nodes) && len(out) < maxLocationTables; from += per {
 		part := nodes[from:min(from+per, len(nodes))]
-		cols := []string{"Check"}
+		cols := []pluginsdk.Column{{Label: "Check", Priority: "title"}}
 		for _, n := range part {
-			cols = append(cols, n.Name)
+			cols = append(cols, pluginsdk.Column{Label: n.Name, Align: "center"})
 		}
-		rows := make([][]string, 0, len(checks))
+		rows := make([][]pluginsdk.Cell, 0, len(checks))
 		for _, c := range checks {
-			row := []string{c.Name}
+			row := []pluginsdk.Cell{pluginsdk.TextCell(c.Name)}
 			for _, n := range part {
-				s := cells[c.Name][n.ID]
-				if s == "" {
-					s = locUnknown
-				}
-				row = append(row, s)
+				row = append(row, locationCell(cells[c.Name][n.ID]))
 			}
 			rows = append(rows, row)
 		}
-		out = append(out, pluginsdk.Table("By location", cols, rows))
+		w := pluginsdk.TypedTable("By location", cols, rows)
+		w.Table.Layout = "scroll"
+		out = append(out, w)
+	}
+	if shown := len(out) * per; shown < len(nodes) {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("More locations", fmt.Sprintf("Showing %d of %d locations.", shown, len(nodes)))))
 	}
 	return out
 }
