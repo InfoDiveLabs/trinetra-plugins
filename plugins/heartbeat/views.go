@@ -5,10 +5,9 @@ import (
 	"net"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
 type checkView = Row
@@ -58,13 +57,7 @@ func outputCell(s string) pluginsdk.Cell {
 
 // checkID is the name when it is a valid link parameter value, else "n<index>".
 func checkID(name string, i int) string {
-	ok := name != "" && len(name) <= 128 && utf8.ValidString(name)
-	for _, r := range name {
-		if unicode.IsControl(r) || r == 0x061c || r == 0x200e || r == 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
-			ok = false
-		}
-	}
-	if ok {
+	if protocol.ValidPageParam("check", name) {
 		return name
 	}
 	return fmt.Sprintf("n%d", i)
@@ -90,7 +83,7 @@ func pageWidgets(checks []checkView, base string, configured bool, selected stri
 		if id == selected {
 			pick = r
 		}
-		link := pluginsdk.LinkCell("Snippets", pluginsdk.RefPageParam("checks", "check", id))
+		link := pluginsdk.LinkCell("Set up", pluginsdk.RefPageParam("checks", "check", id))
 		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), timeCell(r.NextDue), outputCell(r.Output), link})
 	}
 	ws = append(ws, pluginsdk.TypedTable("Checks", cols, cells))

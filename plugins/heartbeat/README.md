@@ -32,7 +32,7 @@ Without `token_secret` the plugin does not listen and reports an error.
 - `grace` defaults to 1m. A check is late when no success arrived by the due time plus grace. Due time is the last success plus `every`, or the next cron time after the last success. A new check counts from the moment it was added.
 - A job that reports slightly before its cron time (for example 01:59 for a 02:00 schedule) leaves that day's 02:00 due, so give such jobs enough grace.
 
-Each check's token is `hex(hmac-sha256(token_secret, name))[:24]`. The Heartbeat page (admin only, under Monitor) shows one table of checks with state, last ping, next due and last output. The Set up link in each row opens the page for that check, which shows a card with its ping URL and copyable curl, restic, borgmatic and Proxmox vzdump snippets (the first check when none is chosen). The ping URL contains the token, so it appears only in those code blocks, never in the table. Without `token_secret` or checks the page shows the host's "not set up yet" notice.
+Each check's token is `hex(hmac-sha256(token_secret, name))[:24]`. The Heartbeat page (admin only, under Monitor) shows one table of checks with state, last ping, next due and last output. The "Set up" link in each row opens the page for that check, which shows a card with its ping URL and copyable curl, restic, borgmatic and Proxmox vzdump snippets (the first check when none is chosen). The ping URL contains the token, so it appears only in those code blocks, never in the table. Without `token_secret` or checks the page shows the host's "not set up yet" notice.
 
 ## Endpoints
 
