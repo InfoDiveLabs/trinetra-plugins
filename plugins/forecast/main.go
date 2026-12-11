@@ -65,10 +65,10 @@ func newApp() *app {
 	}
 	a.p.OnConfig(a.apply)
 	a.p.HandleSlot("capacity", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return CapacityPage(a.snapshotRows(), a.warnDaysNow()), nil
+		return CapacityPage(a.snapshotRows(), a.warnDaysNow(), a.snapErrNow()), nil
 	})
 	a.p.HandleSlot("overview", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return Overview(a.snapshotRows(), a.warnDaysNow()), nil
+		return Overview(a.snapshotRows(), a.warnDaysNow(), a.snapErrNow()), nil
 	})
 	return a
 }
@@ -99,6 +99,12 @@ func (a *app) warnDaysNow() float64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.warnDays
+}
+
+func (a *app) snapErrNow() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.snapErr
 }
 
 func (a *app) snapshotRows() []Row {
@@ -258,7 +264,7 @@ func (a *app) reportStatus() {
 			n++
 		}
 	}
-	state, msg := "ok", fmt.Sprintf("%d resources forecast", n)
+	state, msg := "ok", fmt.Sprintf("%d %s forecast", n, plural(n, "resource", "resources"))
 	var notes []string
 	if a.skipped > 0 {
 		notes = append(notes, fmt.Sprintf("%d resources not forecast: only the first %d are used.", a.skipped, maxResources))
@@ -306,4 +312,11 @@ func main() {
 	if err := newApp().run(ctx); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

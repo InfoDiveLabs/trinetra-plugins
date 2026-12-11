@@ -14,11 +14,23 @@ var emptyHint = fmt.Sprintf("Forecasts appear after %d hours of data.", minPoint
 func daysText(d float64) string {
 	switch {
 	case d < 1:
-		return fmt.Sprintf("%.0f hours", math.Max(1, d*24))
+		h := math.Max(1, d*24)
+		return fmt.Sprintf("%.0f %s", h, hoursUnit(h))
 	case d < 10:
 		return fmt.Sprintf("%.1f days", d)
 	}
 	return fmt.Sprintf("%.0f days", d)
+}
+
+func hoursUnit(h float64) string {
+	if fmt.Sprintf("%.0f", h) == "1" {
+		return "hour"
+	}
+	return "hours"
+}
+
+func snapshotFailure(snapErr string) pluginsdk.Widget {
+	return pluginsdk.Compact(pluginsdk.Text("History unavailable", "Could not read the host snapshot: "+snapErr+". It is retried every 15 minutes."))
 }
 
 func stateText(r Row) string {
@@ -102,12 +114,15 @@ func readFailures(rows []Row) (pluginsdk.Widget, bool) {
 	if n == 1 {
 		noun = "resource"
 	}
-	return pluginsdk.Compact(pluginsdk.Text("History unavailable", fmt.Sprintf("Could not read history for %d %s", n, noun))), true
+	return pluginsdk.Compact(pluginsdk.Text("History unavailable", fmt.Sprintf("Could not read history for %d %s.", n, noun))), true
 }
 
 // CapacityPage renders the nav page: one table row per resource.
-func CapacityPage(rows []Row, warn float64) []pluginsdk.Widget {
+func CapacityPage(rows []Row, warn float64, snapErr string) []pluginsdk.Widget {
 	if len(rows) == 0 {
+		if snapErr != "" {
+			return []pluginsdk.Widget{snapshotFailure(snapErr)}
+		}
 		return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("No data yet", emptyHint))}
 	}
 	sorted := append([]Row(nil), rows...)
@@ -130,22 +145,33 @@ func CapacityPage(rows []Row, warn float64) []pluginsdk.Widget {
 		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(r.Label), nowCell(r, warn), trendCell(r), fullInCell(r, warn)})
 	}
 	note := fmt.Sprintf("Trend is the median growth over the last 7 days, ignoring history before the last drop of 5 points or more. A warning is raised within %.0f days of full, critical within 3.", warn)
-	ws := []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("How to read this", note))}
+	var ws []pluginsdk.Widget
+	if snapErr != "" {
+		ws = append(ws, snapshotFailure(snapErr))
+	}
 	if w, ok := readFailures(rows); ok {
 		ws = append(ws, w)
 	}
-	return pluginsdk.Grouped("capacity", append(ws, pluginsdk.TypedTable("Resources", cols, cells))...)
+	ws = append(ws, pluginsdk.TypedTable("Resources", cols, cells), pluginsdk.Compact(pluginsdk.Text("How to read this", note)))
+	return pluginsdk.Grouped("capacity", ws...)
 }
 
 // Overview renders the dashboard panel: the soonest resource to fill and the days-to-full graph.
-func Overview(rows []Row, warn float64) []pluginsdk.Widget {
+func Overview(rows []Row, warn float64, snapErr string) []pluginsdk.Widget {
 	if len(rows) == 0 {
+		if snapErr != "" {
+			return []pluginsdk.Widget{snapshotFailure(snapErr)}
+		}
 		return nil
 	}
 	var soonest *Row
 	var series []pluginsdk.SeriesRef
+	steady := false
 	for i := range rows {
 		r := &rows[i]
+		if r.Err == "" && r.F.State == stateSteady {
+			steady = true
+		}
 		if r.Err != "" || r.F.State != stateFilling {
 			continue
 		}
@@ -158,10 +184,19 @@ func Overview(rows []Row, warn float64) []pluginsdk.Widget {
 	}
 	fail, failed := readFailures(rows)
 	if soonest == nil {
-		if failed {
-			return []pluginsdk.Widget{fail}
+		var out []pluginsdk.Widget
+		switch {
+		case failed:
+			out = append(out, fail)
+		case steady:
+			out = append(out, pluginsdk.Compact(pluginsdk.Text("Next to fill", "No resource is filling up.")))
+		default:
+			out = append(out, pluginsdk.Compact(pluginsdk.Text("Next to fill", emptyHint)))
 		}
-		return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Next to fill", "No resource is filling up."))}
+		if snapErr != "" {
+			out = append(out, snapshotFailure(snapErr))
+		}
+		return out
 	}
 	tone := "ok"
 	switch daysTone(soonest.F.Days, warn) {
@@ -173,7 +208,8 @@ func Overview(rows []Row, warn float64) []pluginsdk.Widget {
 	val, unit := fmt.Sprintf("%.0f", soonest.F.Days), "days"
 	switch d := soonest.F.Days; {
 	case d < 1:
-		val, unit = fmt.Sprintf("%.0f", math.Max(1, d*24)), "hours"
+		h := math.Max(1, d*24)
+		val, unit = fmt.Sprintf("%.0f", h), hoursUnit(h)
 	case d < 10:
 		val = fmt.Sprintf("%.1f", d)
 	}
@@ -183,6 +219,9 @@ func Overview(rows []Row, warn float64) []pluginsdk.Widget {
 	}
 	if failed {
 		out = append(out, fail)
+	}
+	if snapErr != "" {
+		out = append(out, snapshotFailure(snapErr))
 	}
 	return out
 }
