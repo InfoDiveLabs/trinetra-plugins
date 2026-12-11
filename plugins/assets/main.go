@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
 //go:embed plugin.json
@@ -50,7 +51,7 @@ func newApp() *app {
 	}
 	a.p.OnConfig(a.apply)
 	a.p.HandleValidateConfig(validateConfig)
-	a.p.HandleSlot("assets", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
+	a.p.HandleSlotState("assets", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
 		nodes, err := a.p.FleetNodes()
 		note := ""
 		if err != nil {
@@ -58,9 +59,13 @@ func newApp() *app {
 			nodes = nil
 		}
 		a.mu.Lock()
-		items, warn := append([]Item(nil), a.items...), a.warn
+		items, warn, problems := append([]Item(nil), a.items...), a.warn, append([]string(nil), a.errs...)
 		a.mu.Unlock()
-		return Page(items, nodes, note, a.now(), warn), nil
+		ws, state := Page(items, nodes, note, problems, a.now(), warn)
+		return ws, state, nil
+	})
+	a.p.HandleRows("cost", func(ctx context.Context, req pluginsdk.RowsRequest) (map[string]protocol.Cell, error) {
+		return costCells(a.itemsCopy(), req.Rows), nil
 	})
 	return a
 }
