@@ -8,12 +8,15 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
-// rowCells answers the Alerts column from the in-memory stats; keys with no history are left out.
-func rowCells(stats map[string]alertStat, rows []protocol.RowRef) map[string]protocol.Cell {
+// rowCells answers the Alerts column from the in-memory stats; a key with no history reads "no history" once the history has loaded, and is left out before.
+func rowCells(stats map[string]alertStat, rows []protocol.RowRef, loaded bool) map[string]protocol.Cell {
 	out := make(map[string]protocol.Cell, len(rows))
 	for _, r := range rows {
 		s, ok := stats[r.Key]
 		if !ok {
+			if loaded {
+				out[r.Key] = protocol.Cell{Text: "no history", Tone: "muted"}
+			}
 			continue
 		}
 		if s.Flapping {
@@ -34,7 +37,7 @@ func plural(n int, one, many string) string {
 
 func (a *app) rows(ctx context.Context, req pluginsdk.RowsRequest) (map[string]protocol.Cell, error) {
 	a.mu.Lock()
-	by := a.res.byKey
+	by, loaded := a.res.byKey, a.res.loaded
 	a.mu.Unlock()
-	return rowCells(by, req.Rows), nil
+	return rowCells(by, req.Rows, loaded), nil
 }

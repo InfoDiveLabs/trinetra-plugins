@@ -25,7 +25,7 @@ func refs(keys ...string) []protocol.RowRef {
 }
 
 func TestNoiseColumn(t *testing.T) {
-	cells := rowCells(statsFixture(), refs("cpu", "disk", "mem"))
+	cells := rowCells(statsFixture(), refs("cpu", "disk", "mem"), false)
 	if got, want := cells["cpu"], (protocol.Cell{Text: "flapping", Tone: "warn", Badge: true}); got != want {
 		t.Errorf("cpu = %+v", got)
 	}
@@ -43,8 +43,15 @@ func TestNoiseColumn(t *testing.T) {
 			t.Errorf("%s: %v", k, err)
 		}
 	}
-	if c := rowCells(map[string]alertStat{"one": {Fires: 1}}, refs("one"))["one"]; c.Text != "1 fire · 7d" {
+	if c := rowCells(map[string]alertStat{"one": {Fires: 1}}, refs("one"), false)["one"]; c.Text != "1 fire · 7d" {
 		t.Errorf("singular = %q", c.Text)
+	}
+}
+
+func TestNoiseColumnSaysWhenThereIsNoHistory(t *testing.T) {
+	c := rowCells(statsFixture(), refs("mem"), true)["mem"]
+	if c.Text != "no history" || c.Tone != "muted" || c.Valid(true) != nil {
+		t.Errorf("mem = %+v", c)
 	}
 }
 
@@ -59,7 +66,7 @@ func TestNoiseColumn500Rows(t *testing.T) {
 		keys = append(keys, fmt.Sprintf("alert-%d", i*4))
 	}
 	start := time.Now()
-	cells := rowCells(stats, refs(keys...))
+	cells := rowCells(stats, refs(keys...), true)
 	if d := time.Since(start); d > 50*time.Millisecond {
 		t.Errorf("took %v", d)
 	}
@@ -77,10 +84,10 @@ func TestNoiseColumnThroughHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Cells) != 1 || res.Cells["cpu"].Text != "flapping" {
+	if len(res.Cells) != 2 || res.Cells["cpu"].Text != "flapping" {
 		t.Fatalf("cells = %+v", res.Cells)
 	}
-	if _, ok := res.Cells["mem"]; ok {
-		t.Error("mem present")
+	if res.Cells["mem"].Text != "no history" {
+		t.Errorf("mem = %+v", res.Cells["mem"])
 	}
 }

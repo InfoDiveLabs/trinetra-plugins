@@ -92,7 +92,7 @@ func TestAgainstFakeHost(t *testing.T) {
 		t.Errorf("open row = %+v", cells[1])
 	}
 	col, err := h.RenderRows("noise", refs("mem", "disk:/", "zzz"), manifest.RoleViewer)
-	if err != nil || len(col.Cells) != 2 || col.Cells["mem"].Text != "flapping" {
+	if err != nil || len(col.Cells) != 3 || col.Cells["mem"].Text != "flapping" || col.Cells["zzz"].Text != "no history" {
 		t.Fatalf("column = %+v err=%v", col.Cells, err)
 	}
 }
