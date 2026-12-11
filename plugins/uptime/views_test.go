@@ -43,7 +43,7 @@ func TestChecksPage(t *testing.T) {
 			t.Fatalf("status widget on the page: %+v", w)
 		}
 	}
-	if ws[0].Kind != protocol.WidgetTable || ws[0].Title != "Details" || ws[1].Kind != protocol.WidgetTimeseries {
+	if ws[0].Kind != protocol.WidgetTable || ws[0].Title != "Checks" || ws[1].Kind != protocol.WidgetTimeseries {
 		t.Fatalf("order = %+v", ws)
 	}
 	tb := ws[0].Table
@@ -220,5 +220,19 @@ func TestDownCount(t *testing.T) {
 	res := map[string]Result{"a": {OK: true}, "b": {OK: false}}
 	if got := downCount(cs, res); got != 1 {
 		t.Fatalf("down = %d", got)
+	}
+}
+
+func TestSingularHints(t *testing.T) {
+	cs := []Check{{Name: "cert", Kind: KindTLS}}
+	ws := panelWidgets(cs, map[string]Result{"cert": {HasCert: true, CertDays: 5}})
+	if h := ws[len(ws)-1].Stat.Hint; h != "cert expiring within 30 days" {
+		t.Errorf("hint = %q", h)
+	}
+	if h := statWidget(0, 1)[0].Stat.Hint; h != "of 1 check" {
+		t.Errorf("hint = %q", h)
+	}
+	if h := statWidget(0, 4)[0].Stat.Hint; h != "of 4 checks" {
+		t.Errorf("hint = %q", h)
 	}
 }

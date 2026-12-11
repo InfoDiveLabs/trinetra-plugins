@@ -154,7 +154,7 @@ func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]
 	if n != nil && len(n.Lines) > 0 {
 		out = append(out, pluginsdk.Compact(pluginsdk.Text("Limits", strings.Join(n.Lines, "\n"))))
 	}
-	out = append(out, pluginsdk.TypedTable("Details", cols, cells))
+	out = append(out, pluginsdk.TypedTable("Checks", cols, cells))
 	if series := latencySeries(checks); len(series) > 0 {
 		out = append(out, pluginsdk.Timeseries("Latency", "ms", series...))
 	}
@@ -193,7 +193,11 @@ func panelWidgets(checks []Check, res map[string]Result) []pluginsdk.Widget {
 		}
 	}
 	stat := pluginsdk.Stat("", strconv.Itoa(n), "")
-	stat.Stat.Hint = fmt.Sprintf("certs expiring within %d days", certHorizonDays)
+	noun := "certs"
+	if n == 1 {
+		noun = "cert"
+	}
+	stat.Stat.Hint = fmt.Sprintf("%s expiring within %d days", noun, certHorizonDays)
 	tone := "ok"
 	if n > 0 {
 		tone = "warn"
@@ -212,7 +216,11 @@ func statWidget(down, total int) []pluginsdk.Widget {
 		return nil
 	}
 	w := pluginsdk.Stat("", strconv.Itoa(down), "")
-	w.Stat.Hint = fmt.Sprintf("of %d checks", total)
+	noun := "checks"
+	if total == 1 {
+		noun = "check"
+	}
+	w.Stat.Hint = fmt.Sprintf("of %d %s", total, noun)
 	w.Stat.Href = pluginsdk.RefPage("checks")
 	tone := "ok"
 	if down > 0 {
