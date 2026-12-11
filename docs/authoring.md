@@ -133,6 +133,8 @@ The plugin embeds its own `plugin.json`, and the SDK takes the id, version and `
 | `Logf(level, ...)` | Rate-limited log line to the host. | none |
 | `ReportError(err, fields)` | Record an error the plugin handled itself in the host's error journal (host_api 1.4). | none |
 | `HandleSlot`, `HandleAction`, `HandleEvent` | Answer UI, action and event calls. | none |
+| `HandleSlotState(id, f)` | Like `HandleSlot`, and `f` also returns a state: `unconfigured` shows "not set up yet" with a settings link (host_api 1.5). | none |
+| `HandleRows(id, f)` | Answer a `*.column` slot with one cell per core row key (host_api 1.5). See [Row columns](slots-and-widgets.md#row-columns). | none; the slot needs the object's read permission |
 | `Snapshot()` | Live host metrics. | `metrics.read` |
 | `Series(metric, from, to, res)` | Stored history for a metric. | `metrics.read` |
 | `NodeSeries(node, metric, from, to, res)` | Stored history of a metric on another fleet node, from the master's replica. Fails on a non-master or an unknown node. | `metrics.read`, `fleet.read` |
@@ -240,6 +242,34 @@ t := &protocol.TableWidget{Columns: cols, Rows: rows,
 
 A click sends the row's target as `params["target"]`, with no container context, and the ticket is bound to it. Limits: at most 4 actions per row and 200 rows with actions; both lists must have one entry per row. Each target must be 1 to 200 bytes of printable ASCII with no leading, trailing or doubled space, or the whole widget is refused, so give a row whose name fails that check no actions and a placeholder target. Leave both lists empty to have no action column. See [Slots and widgets](slots-and-widgets.md#table-row-actions).
 
+### Hook into a core screen before adding a page
+
+Before you add a `nav.page`, ask whether the thing belongs on a screen Trinetra already has. A plugin page that repeats a core list with one extra link or button is the main defect of the 1.4 plugins. With host_api 1.5 a plugin can instead:
+
+- add a button to a row (`container.action`, `node.action`, `alert.action`, `error.action`);
+- add a column to a core table (`container.column`, `service.column`, `process.column`, `node.column`, `alert.column`, `error.column`);
+- add a section to a detail view (`container.section`, `alert.section`, `host.section`) or a tile to the dashboard (`dashboard.stat`).
+
+Give the plugin a page only for what no core screen shows.
+
+The `containers` plugin is the worked example. Its 0.1.0 had a Containers page that repeated the Monitoring table, with the same buttons on each row. Its 0.2.0 has no page:
+
+- **Buttons.** Three `container.action` slots (`start`, `stop`, `restart`), each naming the action it runs, with `order` and `states` (`start` for `exited`, `created` and `dead`; `stop` and `restart` for `running`, `restarting` and `paused`). The actions carry `permission: docker.control`, a `verb` and `mutating: true`, so Trinetra shows the buttons on the Monitoring rows and in the drawer for the containers the admin picked, and asks for confirmation in its own dialog. The plugin has no code to render a button, and no list of its own.
+- **A section.** One `container.section`, "Recent actions", that returns the last actions for the container in `context.container`, and returns no widgets when there are none, so the section is omitted.
+- **Settings.** A `settings.form` for the stop timeout.
+- **Handlers.** One `HandleAction` per verb, which checks the container is still there and still allows the verb, then calls `p.ContainerAction` with the click's ticket. It shows the host's refusal text as it comes.
+
+Rules for a hook:
+
+- A row action's target is the row's own name from the host. Never build one from user input.
+- A column reads from data the plugin already holds. It is called with up to 500 keys and 1 second to answer. Leave out a key you know nothing about; do not return an error for it.
+- A slot with nothing to show returns zero widgets. An unconfigured plugin returns zero widgets with state `unconfigured`.
+- Do not repeat the slot title or the plugin name as a widget title.
+- Use the typed table cells for state, numbers and empty values: a badge with a tone, end-aligned numbers, and `pluginsdk.EmptyCell()` in place of `"-"`.
+- Each hook is a placement the admin consents to. An update that adds one waits for consent, so the old version must keep working without the new hooks.
+
+Test a column with `h.RenderRows(slotID, rows, role)` on the fake host. See [Slots and widgets](slots-and-widgets.md#row-actions-host_api-15) and [Permissions](permissions.md#placements).
+
 ### Config changes
 
 `OnConfig` is how the Prometheus plugin applies settings. `exporter.apply` keeps the listener when only the token or fleet flag changes and rebinds when `listen` changes, then reports `ok` with `serving on <addr>` or `error` with the reason. Settings arrive over a change stream, so no restart is needed.
@@ -287,6 +317,22 @@ Two helpers tie tests to the registry:
 Test the pure parts directly. The `prometheus` exposition writer has a golden-output test, an escaping test and a NaN test, and none of them need a host.
 
 Tests import only the standard library and the SDK packages, normally `pluginsdk` and `pluginsdktest`.
+
+**Test credentials.** No source or fixture file may hold a secret-shaped literal (a `ghp_` token, an `xoxb-` token, a Slack webhook URL, a `PVEAPIToken=` header and the like). CI runs `scripts/check-no-secret-literals.sh`, which also decodes base64 values, because GitHub push protection decodes base64 too. Build the value at run time from two base64 pieces, with the recognisable prefix in the first, using a helper in the plugin's own test file:
+
+```go
+func fakeToken(enc string) string {
+    b, err := base64.StdEncoding.DecodeString(enc)
+    if err != nil {
+        panic(err)
+    }
+    return string(b)
+}
+
+tok := fakeToken("<base64 of the prefix>") + fakeToken("<base64 of the rest>")
+```
+
+A token in one piece is still caught. Each plugin keeps its own copy of the helper, because a plugin must build and test from its own directory.
 
 ## 6. Run it locally
 

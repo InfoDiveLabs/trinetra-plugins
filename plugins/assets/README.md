@@ -22,7 +22,7 @@ backup-nas   cost=$40/year       renews=2027-01-15
 ```
 
 - The first word is a node name or id from the fleet, or any label for something that is not a node. It is matched to a node ignoring case. Quote it if it has spaces.
-- `cost`: the amount and a currency, written either side of the amount (`12.50EUR`, `EUR12.50`, `$5`), then `/month` or `/year`. The amount is at most 999999999999. The currency is a three-letter code (any case, shown upper case) or one symbol. A year is shown as a twelfth per month.
+- `cost`: the amount and a currency, written either side of the amount (`12.50EUR`, `EUR12.50`, `$5`), then `/month` or `/year`. The amount is at most 1000000000000 (a larger one is refused). The currency is a three-letter code (any case, shown upper case) or one symbol. A year is shown as a twelfth per month.
 - `renews`: a date. Quote values with spaces: `provider="Hetzner Cloud"`.
 - Names must differ after lower-casing and replacing anything other than letters and digits with `-` (`web.1` and `web-1` clash), because the name is part of the alert key.
 

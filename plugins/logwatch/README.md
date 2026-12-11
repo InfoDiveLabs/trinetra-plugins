@@ -46,7 +46,7 @@ Problems in the setting are reported with the line and column, for example `line
 
 ## Page
 
-The Logwatch page lists each rule with its container (linked when it names one running container), a state badge (firing, quiet, no matching container or unknown), the matches in the last poll, the time of the last match for firing rules, and the pattern. When a rule fires, a link leads to the Alerts page. Problems with the setting or with reading logs show above the table. With no rules the page shows the not-set-up notice.
+The Logwatch page lists each rule with its container (linked when it names one running container), a state badge (`firing`, `quiet`, `no matching container`, `unknown` when the container list has not been read yet or could not be read, `read failed` when a matching container's log could not be read in the last poll, or `not checked` for a matching container left out of the last poll because only the first 40 are read), the matches in the last poll, the time of the last match for firing rules, and the pattern. When a rule fires, a link leads to the Alerts page. Problems with the setting or with reading logs show above the table. With no rules the page shows the not-set-up notice.
 
 ## Build
 

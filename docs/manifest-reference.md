@@ -14,8 +14,8 @@ Every plugin ships a `plugin.json`. It is decoded strictly: unknown fields, trai
 | `description` | no | At most 280 characters; the registry requires 1 to 160. |
 | `license` | registry | SPDX identifier such as `Apache-2.0`. |
 | `homepage` | no | Must start with `https://`. The registry requires it and expects it to link to the plugin source. |
-| `host_api` | yes | Semver range of the host API you need, for example `^1.0`. Anything that uses a 1.1 feature, such as `contributes.channels`, needs `^1.1`; `provides`, `requires` and the permissions `logs.files`, `net.icmp` and `resources.raise` need `^1.2`. An incompatible range is refused at install time. |
-| `min_trinetra` | no | Oldest Trinetra version that can run the plugin. |
+| `host_api` | yes | Semver range of the host API you need, for example `^1.0`. Anything that uses a 1.1 feature, such as `contributes.channels`, needs `^1.1`; `provides`, `requires` and the permissions `logs.files`, `net.icmp` and `resources.raise` need `^1.2`. Every slot added in 1.5, the slot fields `order`, `section`, `icon`, `action`, `states` and `align`, and the permissions `systemd.read` and `proc.read` need `^1.5`. An incompatible range is refused at install time. |
+| `min_trinetra` | no | Oldest Trinetra version that can run the plugin. The first-party plugins that use host_api 1.5 set `0.8.0-beta.3`. |
 | `permissions` | yes | List from the [permission vocabulary](permissions.md). No duplicates; reserved names are refused. |
 | `permission_reasons` | registry | Map from each declared permission to one sentence saying why the plugin needs it. Shown on the consent screens and written into the README by `trinetra-plugin fmt`. Optional for a local install, required for every permission in the registry. It is consent text only: it never excuses an unused permission. |
 | `binaries` | yes | One entry per platform: `os` (`linux` or `darwin`), `arch` (`amd64`, `arm64`, `arm`), `sha256` (64 lowercase hex characters), `size` (positive). Filled in by `trinetra-plugin build`. |
@@ -91,8 +91,29 @@ Each entry fills one place in the UI. See [Slots and widgets](slots-and-widgets.
 | `id` | `^[a-z][a-z0-9-]{0,31}$`, unique per slot. Passed to your handler as `slot_id`. |
 | `title` | 1-64 characters. |
 | `min_role` | Optional: `viewer`, `responder` or `admin`. Users below it do not see the slot. Empty means everyone who can sign in. |
+| `order` | Optional, 0 to 999; 0 means 500. The sort key wherever the host lists offers: `order`, then plugin id, then slot id. Needs `^1.5`. |
+| `section` | `nav.page` only: `monitor`, `settings` or `plugins` (default). The sidebar heading the entry sits under. Needs `^1.5`. |
+| `icon` | `nav.page` only: a name from the host's nav icon set, `^[a-z][a-z0-9-]{0,31}$`. An unknown name is not an error; the host falls back to `plug`. Needs `^1.5`. |
+| `action` | `*.action` slots only: the id of a declared action. Defaults to the slot `id`. Needs `^1.5`. |
+| `states` | `*.action` slots only: up to 8 row states, each 1 to 32 characters of `[a-z0-9-]`, none twice. The button shows only for a row in one of them. Empty means every state. Needs `^1.5`. |
+| `align` | `*.column` slots only: `start` (default), `end` or `center`. The column header is the slot `title`. Needs `^1.5`. |
 
-`settings.form` and `alert.rules` are rendered by the host from `config_schema`, so the schema must contain at least one property in that section. `container.action` needs an action with the same `id`.
+A field set on a slot it does not apply to is refused.
+
+The 1.5 slots are `node.action`, `alert.action`, `error.action`, `container.column`, `service.column`, `process.column`, `node.column`, `alert.column`, `error.column`, `alert.section` and `dashboard.stat`. A `*.action` slot must name a declared action. A ticketed action (one whose permission needs a click ticket, such as `docker.control`) may be attached only to `container.action`, and on a 1.5 manifest its permission must act on containers. The read permission each column slot needs is in [Row columns](slots-and-widgets.md#row-columns).
+
+Limits per plugin:
+
+| Limit | Value |
+|---|---|
+| Row-action slots per object (`container`, `node`, `alert`, `error`) | 8 |
+| Column slots per object | 2 |
+| `alert.section` slots | 2 |
+| `dashboard.stat` slots | 2 |
+
+Every `*.action`, `*.column`, `alert.section` and `dashboard.stat` slot, every `container.section` and `host.section`, and a `nav.page` under `monitor` or `settings` is a placement the admin consents to; see [Permissions](permissions.md#placements).
+
+`settings.form` and `alert.rules` are rendered by the host from `config_schema`, so the schema must contain at least one property in that section. A `*.action` slot needs the action named by its `action` field, or an action with the same `id` when `action` is empty.
 
 ### `actions`
 

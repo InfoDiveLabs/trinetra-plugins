@@ -25,6 +25,8 @@ A plugin can only do what its manifest requests and the operator approved. The c
 | `docker.prune` | can delete unused Docker images and build cache to free disk space | `Plugin.DockerPrune` (`p.DockerPrune()`) (host_api 1.3) |
 | `docker.update` | can download new images and recreate these Docker Compose projects | `Plugin.ComposeUpdate` (`p.ComposeUpdate()`) on the Compose projects the admin picked (host_api 1.3) |
 | `errors.read` | can read Trinetra's error reports from all components and fleet nodes, which may include host names and file paths; secrets are redacted on a best-effort basis | `Plugin.Errors`, `Plugin.Error` (`p.JournalErrors()`, `p.JournalError()`) (host_api 1.4) |
+| `systemd.read` | can see this host's systemd services and whether they are running | The `service.column` slot (host_api 1.5). No other host call. |
+| `proc.read` | can see the processes running on this host: their IDs, names, state and start times | The `process.column` slot (host_api 1.5). A column row carries PID, start time, name and state only, so the `cmdline` flag is not needed. No other host call. |
 
 `alerts.deliver` has no `Plugin.*` method: it lets the core call the plugin. The plugin receives the title and body of every alert routed to one of its channels, so grant it only to a plugin you trust with that text. It needs `net.outbound` as well to reach a chat service.
 
@@ -136,6 +138,7 @@ The permissions you can grant today and their tiers:
 | `alerts.read` | low | read |
 | `docker.read` | low | read |
 | `fleet.read` | low | read |
+| `systemd.read` | low | read |
 | `hw.gpu` | low | read |
 | `net.icmp` | low | read |
 | `alerts.raise` | medium | read |
@@ -147,11 +150,12 @@ The permissions you can grant today and their tiers:
 | `logs.files` | medium | read |
 | `resources.raise` | medium | read |
 | `errors.read` | medium | read |
+| `proc.read` | medium | read |
 | `docker.control` | high | interactive or unattended |
 | `docker.prune` | high | interactive or unattended |
 | `docker.update` | high | interactive or unattended |
 
-The host API also knows a larger set of names for reads and actions on the host (services, processes, packages, storage, guests and others). They are not grantable yet: a manifest that lists one fails validation until the release that ships its broker. The framework below is what every action permission uses; [Containers](#containers) covers the three Docker action permissions.
+The host API also knows a larger set of names for reads and actions on the host (services, processes, packages, storage, guests and others). Apart from `systemd.read` and `proc.read`, which only gate columns, they are not grantable yet: a manifest that lists one fails validation until the release that ships its broker. The framework below is what every action permission uses; [Containers](#containers) covers the three Docker action permissions.
 
 ## Interactive and unattended
 
@@ -316,6 +320,35 @@ Every action call writes a `plugin.action` line to the plugin audit log before i
 
 A click relayed from a fleet master is honoured on the child and audited there with `via: fleet`.
 
+## Placements
+
+A host_api 1.5 plugin can appear on core screens: a button on a row, a column, a section, a dashboard tile, a sidebar entry under Monitor or Settings. Each of these is a placement, and the admin consents to it like a permission.
+
+- **Canonical lines.** One line per hook the manifest declares, sorted: `action <object> <action id>` for each `*.action` slot, `column <object> <slot id>` for each `*.column` slot, `section <object> <slot id>` for `alert.section`, `container.section` and `host.section`, `stat dashboard <slot id>` for `dashboard.stat`, and `nav <section> <slot id>` for a `nav.page` whose `section` is `monitor` or `settings`. `order`, `states`, `icon`, titles and a `nav.page` under Plugins are not placements. A manifest below host_api 1.5 has none, and its consent digest is the same as before.
+- **Consent shows them.** The consent page, the Integrations page, `trinetra plugin enable` and `trinetra plugin info` print a host-written "Appears in" list, for example "Monitoring containers: Start, Stop, Restart buttons".
+- **The grant records them.** A placement that was not consented to is never shown, even if the running manifest declares it.
+- **The digest covers them.** A plugin with placements needs `--consent <digest>` for a scripted enable.
+- **An update that adds a placement waits for consent**, like one that adds a permission: the new version is held as pending, the old one keeps running and the admin is sent to the consent page. Removing a placement never needs consent.
+- **Fleet push.** The push confirmation lists the placements once, and the child recomputes the digest. A pushed update that adds placements the child has not granted is treated as a pushed update with new permissions.
+- **An old install.** A plugin installed before 1.5 has no recorded placements, so updating it to a 1.5 version treats every placement as new.
+
+### Read permissions for columns
+
+A column lets a plugin see which rows are on screen, so the host fills a column slot only when the plugin holds the read permission for that object. Otherwise the column is not offered. The same rule covers the alert key that an `alert.section` receives.
+
+| Object | Permission |
+|---|---|
+| container | `docker.read` |
+| service | `systemd.read` |
+| process | `proc.read` |
+| node | `fleet.read` |
+| alert | `alerts.read` |
+| error | `errors.read` |
+
+`systemd.read` and `proc.read` only admit the column call. `systemd.control` and `proc.signal` are not grantable, so services and processes get no row actions.
+
+A plugin's row action on a container still needs the usual grant: an admin, a verb in the granted scope, and a container the admin picked as a target. See [Tickets](#tickets).
+
 ## Consent
 
 - Install does not enable. Enabling shows each permission with its consent line.
@@ -324,7 +357,7 @@ A click relayed from a fleet master is honoured on the child and audited there w
 - Unverified plugins are capped at `high`. If one holds a high permission, the admin also types the plugin id (`--confirm-id <id>` on the CLI). A critical permission is registry-only unless the admin raises `plugins.unverified_max_risk`. Lowering the cap later refuses new consents only; a plugin already granted keeps its grant, and `trinetra doctor` lists any unverified plugin granted above the cap.
 - `trinetra plugin info <id>` shows each permission with its tier, its scope and its targets.
 - A fleet push of a plugin with a high or critical permission is refused by a child unless its own `plugins.accept_pushed_control` is `true`.
-- An update that requests new permissions needs re-consent. Until then the plugin keeps running on its old grant.
+- An update that requests new permissions or adds a [placement](#placements) needs re-consent. Until then the plugin keeps running on its old grant.
 - The consent screens (web, `plugin install`, `plugin enable`, `plugin push`) list each permission with its scope underneath: the exact `log_files` patterns for `logs.files`, and the requested memory, CPU and tasks next to the defaults for `resources.raise`. The grant records that scope and the host enforces it, never the manifest on disk. A scope that widens counts as a new permission: an update that adds a log pattern or asks for more of a resource needs consent again, even though the permission name is unchanged. A plugin that uses a capability from another plugin also shows what it uses (see [Capabilities](capabilities.md#consent)).
 - On a fleet push each node applies its own `plugins.log_roots` and `plugins.max_*` ceilings. A node that refuses shows `failed` with the reason.
 - A plugin that provides a [capability](capabilities.md) and holds unattended use of an action permission gets one more detail line under that permission: "shared: other plugins that use this plugin's capabilities can make it act". Any plugin bound to its capability can then drive that action with no admin click. Nothing is refused; the line is there so the admin decides, and registry lint warns about it.
