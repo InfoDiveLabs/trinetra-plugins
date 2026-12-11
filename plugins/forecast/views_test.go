@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -107,10 +108,31 @@ func TestCapacityMaxRows(t *testing.T) {
 
 func TestForecastNoData(t *testing.T) {
 	ws := CapacityPage(nil, 14)
-	if len(ws) != 1 || ws[0].Variant != "compact" || ws[0].Text.Text != "Forecasts appear after 24 hours of data." {
+	if len(ws) != 1 || ws[0].Variant != "compact" || ws[0].Text.Text != fmt.Sprintf("Forecasts appear after %d hours of data.", minPoints) {
 		t.Fatalf("page = %+v", ws)
 	}
 	if ws := Overview(nil, 14); len(ws) != 0 {
 		t.Fatalf("panel = %+v", ws)
+	}
+}
+
+func TestHistoryReadFailed(t *testing.T) {
+	bad := Row{Resource: Resource{Label: "Data", Name: "data"}, Err: "boom"}
+	ws := Overview([]Row{bad, bad}, 14)
+	if len(ws) != 1 || ws[0].Text == nil || ws[0].Text.Text != "Could not read history for 2 resources" {
+		t.Fatalf("panel = %+v", ws)
+	}
+	for _, w := range Overview([]Row{bad, fillRow("Root", 5)}, 14) {
+		if w.Text != nil && strings.Contains(w.Text.Text, "No resource is filling up") {
+			t.Fatal("claims nothing fills")
+		}
+	}
+	pg := CapacityPage([]Row{bad}, 14)
+	if len(pg) != 3 || pg[1].Text.Text != "Could not read history for 1 resources" {
+		t.Fatalf("page = %+v", pg)
+	}
+	row := pg[2].Table.Cells[0]
+	if row[3].Text != "history unavailable" || row[3].Tone != "warn" || !row[2].Empty {
+		t.Fatalf("row = %+v", row)
 	}
 }

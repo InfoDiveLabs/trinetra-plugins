@@ -9,7 +9,7 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
-const emptyHint = "Forecasts appear after 24 hours of data."
+var emptyHint = fmt.Sprintf("Forecasts appear after %d hours of data.", minPoints)
 
 func daysText(d float64) string {
 	switch {
@@ -69,7 +69,9 @@ func trendCell(r Row) protocol.Cell {
 func fullInCell(r Row, warn float64) protocol.Cell {
 	switch {
 	case r.Err != "":
-		return pluginsdk.EmptyCell()
+		c := pluginsdk.TextCell(stateText(r))
+		c.Tone = "warn"
+		return c
 	case r.F.State == stateFilling:
 		c := pluginsdk.TextCell(daysText(r.F.Days))
 		c.Tone = daysTone(r.F.Days, warn)
@@ -84,6 +86,19 @@ func fullInCell(r Row, warn float64) protocol.Cell {
 		return c
 	}
 	return pluginsdk.EmptyCell()
+}
+
+func readFailures(rows []Row) (pluginsdk.Widget, bool) {
+	n := 0
+	for _, r := range rows {
+		if r.Err != "" {
+			n++
+		}
+	}
+	if n == 0 {
+		return pluginsdk.Widget{}, false
+	}
+	return pluginsdk.Compact(pluginsdk.Text("History unavailable", fmt.Sprintf("Could not read history for %d resources", n))), true
 }
 
 // CapacityPage renders the nav page: one table row per resource.
@@ -111,10 +126,11 @@ func CapacityPage(rows []Row, warn float64) []pluginsdk.Widget {
 		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(r.Label), nowCell(r, warn), trendCell(r), fullInCell(r, warn)})
 	}
 	note := fmt.Sprintf("Trend is the median growth over the last 7 days, ignoring history before the last drop of 5 points or more. A warning is raised within %.0f days of full, critical within 3.", warn)
-	return pluginsdk.Grouped("capacity",
-		pluginsdk.Compact(pluginsdk.Text("How to read this", note)),
-		pluginsdk.TypedTable("Resources", cols, cells),
-	)
+	ws := []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("How to read this", note))}
+	if w, ok := readFailures(rows); ok {
+		ws = append(ws, w)
+	}
+	return pluginsdk.Grouped("capacity", append(ws, pluginsdk.TypedTable("Resources", cols, cells))...)
 }
 
 // Overview renders the dashboard panel: the soonest resource to fill and the days-to-full graph.
@@ -136,7 +152,11 @@ func Overview(rows []Row, warn float64) []pluginsdk.Widget {
 			series = append(series, pluginsdk.Series(r.Name+".days_to_full", r.Label))
 		}
 	}
+	fail, failed := readFailures(rows)
 	if soonest == nil {
+		if failed {
+			return []pluginsdk.Widget{fail}
+		}
 		return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Next to fill", "No resource is filling up."))}
 	}
 	tone := "ok"
@@ -153,8 +173,12 @@ func Overview(rows []Row, warn float64) []pluginsdk.Widget {
 	case d < 10:
 		val = fmt.Sprintf("%.1f", d)
 	}
-	return []pluginsdk.Widget{
+	out := []pluginsdk.Widget{
 		pluginsdk.StatTone(pluginsdk.Stat("Next to fill: "+soonest.Label, val, unit), tone),
 		pluginsdk.Timeseries("Days to full", "days", series...),
 	}
+	if failed {
+		out = append(out, fail)
+	}
+	return out
 }
