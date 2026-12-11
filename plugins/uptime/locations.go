@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -266,8 +265,6 @@ func (a *app) locationLoop(ctx context.Context) {
 	}
 }
 
-const maxLocationTables = 8
-
 func locationCell(s string) pluginsdk.Cell {
 	switch s {
 	case locUp:
@@ -278,14 +275,14 @@ func locationCell(s string) pluginsdk.Cell {
 	return pluginsdk.BadgeCell(locUnknown, "muted")
 }
 
-// LocationTables renders the by-location grids, one table per 11 locations and at most maxLocationTables, with a note when locations are left out.
+// LocationTables renders the by-location grids, one table per 11 locations; maxLocationNodes bounds how many there are.
 func LocationTables(checks []Check, nodes []locNode, cells map[string]map[string]string) []pluginsdk.Widget {
 	if len(nodes) < 2 || len(checks) == 0 {
 		return nil
 	}
 	per := pluginsdk.MaxTableColumns - 1
 	var out []pluginsdk.Widget
-	for from := 0; from < len(nodes) && len(out) < maxLocationTables; from += per {
+	for from := 0; from < len(nodes); from += per {
 		part := nodes[from:min(from+per, len(nodes))]
 		cols := []pluginsdk.Column{{Label: "Check", Priority: "title"}}
 		for _, n := range part {
@@ -302,9 +299,6 @@ func LocationTables(checks []Check, nodes []locNode, cells map[string]map[string
 		w := pluginsdk.TypedTable("By location", cols, rows)
 		w.Table.Layout = "scroll"
 		out = append(out, w)
-	}
-	if shown := len(out) * per; shown < len(nodes) {
-		out = append(out, pluginsdk.Compact(pluginsdk.Text("More locations", fmt.Sprintf("Showing %d of %d locations.", shown, len(nodes)))))
 	}
 	return out
 }

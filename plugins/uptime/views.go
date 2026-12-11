@@ -82,6 +82,36 @@ func daysCell(r Result, ran bool) pluginsdk.Cell {
 	return pluginsdk.EmptyCell()
 }
 
+func reasonCell(r Result, ran, unrecorded bool) pluginsdk.Cell {
+	var parts []string
+	if ran && !r.OK && r.Detail != "" {
+		parts = append(parts, r.Detail)
+	}
+	if unrecorded {
+		parts = append(parts, "not recorded: series limit")
+	}
+	if len(parts) == 0 {
+		return pluginsdk.EmptyCell()
+	}
+	return pluginsdk.TextCell(strings.Join(parts, "; "))
+}
+
+func agoCell(r Result, ran bool, now time.Time) pluginsdk.Cell {
+	if !ran || r.At.IsZero() {
+		return pluginsdk.EmptyCell()
+	}
+	d := now.Sub(r.At)
+	switch {
+	case d < time.Minute:
+		return pluginsdk.TextCell("now")
+	case d < time.Hour:
+		return pluginsdk.TextCell(fmt.Sprintf("%dm ago", int(d.Minutes())))
+	case d < 48*time.Hour:
+		return pluginsdk.TextCell(fmt.Sprintf("%dh ago", int(d.Hours())))
+	}
+	return pluginsdk.TextCell(fmt.Sprintf("%dd ago", int(d.Hours()/24)))
+}
+
 func latencySeries(checks []Check) []pluginsdk.SeriesRef {
 	var series []pluginsdk.SeriesRef
 	for _, c := range checks {
@@ -97,7 +127,7 @@ func latencySeries(checks []Check) []pluginsdk.SeriesRef {
 }
 
 // ChecksPage renders the checks table, the latency chart and the objectives; with no checks it returns nothing and state "unconfigured".
-func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]SLOState) ([]pluginsdk.Widget, string) {
+func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]SLOState, now time.Time) ([]pluginsdk.Widget, string) {
 	if len(checks) == 0 {
 		return nil, "unconfigured"
 	}
@@ -108,6 +138,8 @@ func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]
 		{Label: "Latency", Align: "end", Mono: true},
 		{Label: "Days left", Align: "end"},
 		{Label: "Target", Wrap: true, Priority: "low"},
+		{Label: "Reason", Wrap: true, Priority: "low"},
+		{Label: "Last check", Align: "end"},
 	}
 	cells := make([][]pluginsdk.Cell, 0, len(checks))
 	for _, c := range checks {
@@ -116,7 +148,7 @@ func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]
 		if ran && r.OK {
 			lat = pluginsdk.TextCell(latencyText(r.Latency))
 		}
-		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(c.Name), pluginsdk.TextCell(string(c.Kind)), stateCell(r, ran), lat, daysCell(r, ran), pluginsdk.TextCell(c.Target)})
+		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(c.Name), pluginsdk.TextCell(string(c.Kind)), stateCell(r, ran), lat, daysCell(r, ran), pluginsdk.TextCell(c.Target), reasonCell(r, ran, n != nil && n.Unrecorded[c.Name]), agoCell(r, ran, now)})
 	}
 	var out []pluginsdk.Widget
 	if n != nil && len(n.Lines) > 0 {
@@ -129,14 +161,14 @@ func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]
 	return append(out, Objectives(checks, slo)...), ""
 }
 
-// pageWidgets assembles the checks page; location tables are capped so the page never exceeds the widget limit.
-func pageWidgets(checks []Check, res map[string]Result, n *Notes, slo map[string]SLOState, nodes []locNode, cells map[string]map[string]string) ([]pluginsdk.Widget, string) {
-	ws, state := ChecksPage(checks, res, n, slo)
+// pageWidgets assembles the checks page; the node cap keeps its widget count within the host limit.
+func pageWidgets(checks []Check, res map[string]Result, n *Notes, slo map[string]SLOState, nodes []locNode, cells map[string]map[string]string, now time.Time) ([]pluginsdk.Widget, string) {
+	ws, state := ChecksPage(checks, res, n, slo, now)
 	if state != "" {
 		return nil, state
 	}
 	ws = append(ws, LocationTables(checks, nodes, cells)...)
-	return ws[:min(len(ws), pluginsdk.MaxWidgetsPerSlot)], ""
+	return ws, ""
 }
 
 func downCount(checks []Check, res map[string]Result) int {

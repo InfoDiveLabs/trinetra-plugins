@@ -75,7 +75,7 @@ func TestScalesTo300ChecksWithoutSilentDrops(t *testing.T) {
 		t.Fatalf("running checks must all be recorded: %+v", st)
 	}
 	cs, res := a.store.Snapshot()
-	page, _ := ChecksPage(cs, res, a.notes(), nil)
+	page, _ := ChecksPage(cs, res, a.notes(), nil, time.Now())
 	if page[0].Kind != protocol.WidgetText || !strings.Contains(page[0].Text.Text, "200 checks not run") {
 		t.Fatalf("checks page lacks the limit note: %+v", page[0])
 	}
@@ -90,8 +90,17 @@ func TestSeriesCapDegradesVisibly(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	cs, res := a.store.Snapshot()
-	page, _ := ChecksPage(cs, res, a.notes(), nil)
+	page, _ := ChecksPage(cs, res, a.notes(), nil, time.Now())
 	if page[0].Kind != protocol.WidgetText || !strings.Contains(page[0].Text.Text, "35 checks not recorded") {
 		t.Fatalf("checks page lacks the series note: %+v", page[0])
+	}
+	var flagged int
+	for _, row := range page[1].Table.Cells {
+		if strings.Contains(row[6].Text, "not recorded") {
+			flagged++
+		}
+	}
+	if flagged != 35 {
+		t.Fatalf("%d rows flagged, want 35", flagged)
 	}
 }

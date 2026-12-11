@@ -67,7 +67,7 @@ func newApp(prober *Prober) *app {
 	a.p.HandleSlotState("checks", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
 		cs, res := a.store.Snapshot()
 		nodes, cells := a.locations.snapshot(a.now())
-		ws, state := pageWidgets(cs, res, a.notes(), a.sloSnapshot(), nodes, cells)
+		ws, state := pageWidgets(cs, res, a.notes(), a.sloSnapshot(), nodes, cells, a.now())
 		return ws, state, nil
 	})
 	a.p.Serve("checks@1", "list", func(ctx context.Context, callerID string, req json.RawMessage) (any, error) {
