@@ -69,6 +69,14 @@ func cfg(t *testing.T, values map[string]any) pluginsdk.Config {
 	return c
 }
 
+var badRepos = []string{"acme", "acme/", "/infra", "acme/infra/", "https://github.com/acme/infra", "acme/..", "acme/.",
+	"ac me/infra", "acme/in fra", "-acme/infra", "acme/infra?x=1", "acme/infra#x", strings.Repeat("a", 41) + "/infra",
+	"acme/../x", "acme/infra\n",
+	"acme%2Finfra", "acme/infra%3Fx=1", "acme/infra%23x", "%2e%2e/infra", "acme/%2e%2e", "acme/infra%00", "acme/infra%0A",
+	"\u0430cme/infra", "acme\uff0finfra", "acme\u2215infra", "acme/infra\u200b", "acme\u200e/infra", "acme/infra\u00a0",
+	"evil.example/x", "github.com/acme", "@evil.example/x", "acme@evil.example/x", "acme/infra@evil.example", "acme\\infra",
+	"acme/infra/../../evil", "//evil.example/x", "acme/infra;x", "acme/infra&labels=x", "acme:x/infra"}
+
 func TestOwnRepoValidation(t *testing.T) {
 	for _, s := range []string{"acme/infra", "a/b.c", "Suraj-Tiwari/x_y", ""} {
 		if !validRepo(s) && s != "" {
@@ -78,10 +86,7 @@ func TestOwnRepoValidation(t *testing.T) {
 			t.Errorf("%q refused: %v", s, errs)
 		}
 	}
-	bad := []string{"acme", "acme/", "/infra", "acme/infra/", "https://github.com/acme/infra", "acme/..", "acme/.",
-		"ac me/infra", "acme/in fra", "-acme/infra", "acme/infra?x=1", "acme/infra#x", strings.Repeat("a", 41) + "/infra",
-		"acme/../x", "acme/infra\n"}
-	for _, s := range bad {
+	for _, s := range badRepos {
 		if validRepo(s) {
 			t.Errorf("validRepo(%q) = true", s)
 		}
