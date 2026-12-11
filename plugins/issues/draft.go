@@ -45,7 +45,7 @@ type draft struct {
 }
 
 func issueURL(repo, title, body string, labels []string) string {
-	if !repoShape(repo) {
+	if !repoShape(repo) || isInfoDiveRepo(repo) && repo != trinetraRepo {
 		return ""
 	}
 	q := url.Values{"title": {title}, "body": {body}}

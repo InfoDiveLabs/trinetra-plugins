@@ -264,6 +264,21 @@ func TestOwnDraftToTrinetraIsRedacted(t *testing.T) {
 	}
 }
 
+func TestOwnDraftToInfoDiveLabsRefused(t *testing.T) {
+	d, node := leakyDetail()
+	for _, repo := range infoDiveRepos {
+		if u := ownErrorDraft(repo, d, testEnv, node, nil); u != "" {
+			t.Errorf("ownErrorDraft(%q) = %.80q", repo, u)
+		}
+		if u := alertDraft(repo, protocol.AlertRecord{Key: "k", Time: 1}, node, nil); u != "" {
+			t.Errorf("alertDraft(%q) = %.80q", repo, u)
+		}
+		if u := issueURL(repo, "t", "b", nil); u != "" && !strings.HasPrefix(u, "https://github.com/InfoDiveLabs/trinetra/") {
+			t.Errorf("issueURL(%q) = %.80q", repo, u)
+		}
+	}
+}
+
 func TestUnitShortNameRedacted(t *testing.T) {
 	d := protocol.ErrorDetail{ErrorGroup: protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Count: 1,
 		Message: "unit qwbackup failed; qwbackup.service: exited; restart qwbackup"},

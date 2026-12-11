@@ -29,8 +29,8 @@ const (
 	maxLabelBytes         = 50
 
 	repoMsg         = "use owner/repo, for example acme/infra"
-	trinetraRepoMsg = "own_repo cannot be InfoDiveLabs/trinetra: Trinetra bugs always get the redacted draft"
-	ownRepoOffNote  = "Own-repository drafts are off: own_repo names InfoDiveLabs/trinetra, which only gets redacted drafts."
+	trinetraRepoMsg = "own_repo cannot be an InfoDiveLabs repository: Trinetra bugs always get the redacted draft"
+	ownRepoOffNote  = "Own-repository drafts are off: own_repo names an InfoDiveLabs repository, which only gets redacted drafts."
 	labelsMsg       = "up to 10 labels separated by commas; letters, digits, spaces and . _ : / - only"
 )
 
@@ -55,7 +55,7 @@ func repoShape(s string) bool {
 }
 
 func validRepo(s string) bool {
-	return repoShape(s) && !isTrinetraRepo(s)
+	return repoShape(s) && !isInfoDiveRepo(s)
 }
 
 func normRepo(s string) string {
@@ -85,6 +85,11 @@ func normRepo(s string) string {
 		}
 	}
 	return s
+}
+
+func isInfoDiveRepo(s string) bool {
+	owner, _, _ := strings.Cut(normRepo(s), "/")
+	return strings.EqualFold(strings.TrimSpace(owner), "InfoDiveLabs")
 }
 
 func isTrinetraRepo(s string) bool {
@@ -118,7 +123,7 @@ func labelsValue(c pluginsdk.Config, key, def string) string {
 
 func validateSettings(c pluginsdk.Config) manifest.FieldErrors {
 	errs := manifest.FieldErrors{}
-	if r := c.String("own_repo"); isTrinetraRepo(r) {
+	if r := c.String("own_repo"); isInfoDiveRepo(r) {
 		errs["own_repo"] = trinetraRepoMsg
 	} else if r != "" && !validRepo(r) {
 		errs["own_repo"] = repoMsg
@@ -136,7 +141,7 @@ func validateSettings(c pluginsdk.Config) manifest.FieldErrors {
 
 func readSettings(c pluginsdk.Config) settings {
 	var s settings
-	if r := c.String("own_repo"); isTrinetraRepo(r) {
+	if r := c.String("own_repo"); isInfoDiveRepo(r) {
 		s.ownRepoOff = ownRepoOffNote
 	} else if validRepo(r) {
 		s.ownRepo = r

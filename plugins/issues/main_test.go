@@ -15,8 +15,8 @@ import (
 const (
 	wantRepoMsg         = "use owner/repo, for example acme/infra"
 	wantLabelsMsg       = "up to 10 labels separated by commas; letters, digits, spaces and . _ : / - only"
-	wantTrinetraRepoMsg = "own_repo cannot be InfoDiveLabs/trinetra: Trinetra bugs always get the redacted draft"
-	wantOwnRepoOff      = "Own-repository drafts are off: own_repo names InfoDiveLabs/trinetra, which only gets redacted drafts."
+	wantTrinetraRepoMsg = "own_repo cannot be an InfoDiveLabs repository: Trinetra bugs always get the redacted draft"
+	wantOwnRepoOff      = "Own-repository drafts are off: own_repo names an InfoDiveLabs repository, which only gets redacted drafts."
 )
 
 func TestPluginCheck(t *testing.T) { pluginsdktest.Check(t) }
@@ -85,6 +85,9 @@ var trinetraRepos = []string{"InfoDiveLabs/trinetra", "infodivelabs/TRINETRA", "
 	"InfoDiveLabs/trinetra.git/", "HTTPS://GITHUB.COM/infodivelabs/trinetra.GIT", "InfoDiveLabs/%74rinetra", "InfoDiveLabs%252Ftrinetra",
 	"\tgithub.com/infodivelabs/trinetra.git\n"}
 
+var infoDiveRepos = []string{"InfoDiveLabs/trinetra-plugins", "InfoDiveLabs/.github", "infodivelabs/TRINETRAX", "INFODIVELABS/vidgen",
+	"https://github.com/InfoDiveLabs/trinetra-plugins.git", " github.com/infodivelabs/x/ ", "InfoDiveLabs%2Ftrinetra-plugins", "%49nfoDiveLabs/x"}
+
 func TestOwnRepoNeverTrinetra(t *testing.T) {
 	for _, s := range trinetraRepos {
 		if !isTrinetraRepo(s) {
@@ -101,8 +104,19 @@ func TestOwnRepoNeverTrinetra(t *testing.T) {
 			t.Errorf("%q: settings %+v", s, st)
 		}
 	}
-	for _, s := range []string{"InfoDiveLabs/trinetra-plugins", "acme/trinetra", "InfoDiveLabs/trinetrax"} {
-		if isTrinetraRepo(s) || !validRepo(s) {
+	for _, s := range infoDiveRepos {
+		if isTrinetraRepo(s) || !isInfoDiveRepo(s) || validRepo(s) {
+			t.Errorf("%q misjudged", s)
+		}
+		if errs := validateSettings(cfg(t, map[string]any{"own_repo": s})); errs["own_repo"] != wantTrinetraRepoMsg {
+			t.Errorf("%q: %v", s, errs)
+		}
+		if st := readSettings(cfg(t, map[string]any{"own_repo": s})); st.ownRepo != "" || st.ownRepoOff != wantOwnRepoOff {
+			t.Errorf("%q: settings %+v", s, st)
+		}
+	}
+	for _, s := range []string{"acme/trinetra", "acme/InfoDiveLabs", "InfoDiveLabsx/trinetra", "xInfoDiveLabs/infra"} {
+		if isInfoDiveRepo(s) || !validRepo(s) {
 			t.Errorf("%q misjudged", s)
 		}
 	}
