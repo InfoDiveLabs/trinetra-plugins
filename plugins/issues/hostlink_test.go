@@ -109,7 +109,6 @@ func TestHostRedactedDraftsPassHostLinkCheck(t *testing.T) {
 	d.Message = "auth to registry failed: token=[redacted] for user deploy; retried 3 times in 4500ms (HTTP 401 Unauthorized)"
 	sig := realDetail()
 	sig.Occurrences[0].Fields["signature"] = "[redacted]"
-	var refused []string
 	for name, raw := range map[string]string{
 		"trinetra/message": trinetraDraft(d, testEnv, "web-1", nil),
 		"own/message":      ownErrorDraft("acme/infra", d, testEnv, nil),
@@ -117,14 +116,11 @@ func TestHostRedactedDraftsPassHostLinkCheck(t *testing.T) {
 		"own/field":        ownErrorDraft("acme/infra", sig, testEnv, nil),
 	} {
 		if err := hostLinkOK(raw); err != nil {
-			if strings.HasPrefix(name, "own/") {
-				t.Errorf("%s: %v", name, err)
-			}
-			refused = append(refused, name+": "+err.Error())
+			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if len(refused) > 0 {
-		t.Skipf("known: redact.go placeholders after secret keys trip the host check:\n%s", strings.Join(refused, "\n"))
+	if raw := trinetraDraft(d, testEnv, "web-1", nil); !strings.Contains(raw, "token%3D%5Btoken%5D") {
+		t.Errorf("draft no longer carries token=[token]; the case is not exercised")
 	}
 }
 
