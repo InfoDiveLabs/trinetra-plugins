@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,5 +81,32 @@ func TestCostColumn500Nodes(t *testing.T) {
 	}
 	if len(got) != maxItems {
 		t.Fatalf("cells = %d, want %d", len(got), maxItems)
+	}
+}
+
+func TestCostColumnBoundedAmount(t *testing.T) {
+	big := strings.Repeat("9", 200)
+	if _, err := ParseItem("alpha cost=" + big + "EUR/month"); err == nil {
+		t.Error("200-digit amount accepted")
+	}
+	if _, err := ParseItem("alpha cost=2000000000000EUR/month"); err == nil {
+		t.Error("amount above the cap accepted")
+	}
+	if _, err := ParseItem("alpha cost=999999999999EUR/month"); err != nil {
+		t.Errorf("amount at the cap rejected: %v", err)
+	}
+	items := mustItems(t, "beta cost=5EUR/month")
+	items = append(items, Item{Name: "alpha", Cost: &Cost{Amount: 1e200, Currency: "EUR", Per: "month"}})
+	got := costCells(items, []protocol.RowRef{{Key: "alpha"}, {Key: "beta"}})
+	if got["beta"].Text != "5 EUR/mo" {
+		t.Errorf("beta lost: %+v", got)
+	}
+	for k, c := range got {
+		if len(c.Text) > protocol.MaxRowCellText {
+			t.Errorf("%s text %d bytes", k, len(c.Text))
+		}
+		if err := c.Valid(true); err != nil {
+			t.Errorf("%s: %v", k, err)
+		}
 	}
 }

@@ -12,6 +12,8 @@ import (
 
 const maxSlugLen = 48
 
+const maxAmount = 1e12
+
 const currencySymbols = "$€£¥₹₽₩₺₪฿₫₱₴₦"
 
 // Cost is a recurring price; Currency is a three-letter code (upper-cased) or a single symbol, kept as written and never converted.
@@ -146,6 +148,9 @@ func ParseCost(s string) (Cost, error) {
 	amount, err := strconv.ParseFloat(rest[:i], 64)
 	if err != nil || math.IsNaN(amount) || math.IsInf(amount, 0) {
 		return Cost{}, fmt.Errorf("cost %q: %q is not an amount", s, rest[:i])
+	}
+	if amount > maxAmount {
+		return Cost{}, fmt.Errorf("cost %q: the amount is over %.0f", s, maxAmount)
 	}
 	post, tail := currencyPrefix(skipSpace(rest[i:]))
 	if strings.TrimSpace(tail) != "" {

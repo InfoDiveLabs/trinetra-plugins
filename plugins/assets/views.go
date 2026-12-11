@@ -73,7 +73,7 @@ func Page(items []Item, nodes []pluginsdk.NodeSummary, fleetErr string, problems
 		}
 		cells = append(cells, []protocol.Cell{name, cost, renews, statusCell(it, now, warn), textOrEmpty(it.Note)})
 	}
-	group := []pluginsdk.Widget{pluginsdk.TypedTable("Assets", cols, cells)}
+	group := []pluginsdk.Widget{pluginsdk.TypedTable("", cols, cells)}
 	var kv []protocol.KV
 	for _, t := range Totals(items) {
 		kv = append(kv, protocol.KV{Key: t.Currency, Value: fmt.Sprintf("%.2f per month, %.2f per year", t.Monthly, t.Monthly*12)})

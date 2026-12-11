@@ -120,3 +120,10 @@ func TestAssetsMaximum(t *testing.T) {
 		t.Errorf("rows = %d", n)
 	}
 }
+
+func TestAssetsTableHasNoTitle(t *testing.T) {
+	ws, _ := Page(mustItems(t, "a cost=5EUR/month"), nil, "", nil, viewNow, 14)
+	if ws[0].Title != "" {
+		t.Errorf("table title %q", ws[0].Title)
+	}
+}
