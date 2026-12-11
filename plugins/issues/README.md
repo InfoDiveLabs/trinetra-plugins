@@ -8,7 +8,7 @@ The plugin has no page of its own. It adds two buttons, for admins only, and bui
   - **Draft Trinetra bug**: a redacted bug report for `InfoDiveLabs/trinetra`.
   - **Draft in owner/repo**: a full report for your own repository, when `own_repo` is set.
   - **Search existing**: Trinetra's issues searched for the error's `err_id`, so you can add to a report that is already open.
-- **Open issue**, on each alert. It needs `own_repo`: the result is one link that drafts the alert in your repository. Without `own_repo`, it says so and links to this plugin's settings. Alerts never get a Trinetra bug draft.
+- **Draft issue**, on each alert. It needs `own_repo`: the result is one link that drafts the alert in your repository. Without `own_repo`, it says so and links to this plugin's settings. Alerts never get a Trinetra bug draft.
 
 The Errors page runs the plugin on the master, with the error's origin hosts passed along, so those host names are redacted in the Trinetra draft.
 
@@ -68,7 +68,7 @@ The draft for your own repository is not redacted: it has the host names, the fu
 
 - Every link is under 8,000 bytes. A long draft is cut stack first, then fields (largest first), then the message, and says `(truncated)` where it cut. Read the full record on the host with `sudo trinetra errors show <err_id>`.
 - The journal and alert reads must finish within the action's time budget; otherwise the result says the error or alert could not be read in time.
-- An error or alert that is no longer in the journal or the last 30 days of alert history gets a plain message and no links.
+- An error or alert that is no longer in the journal or the last 30 days of alert history gets a plain message and no links. An alert older than that, or beyond the 1,000 newest records the host returns, reads the same. A journal or alert read that fails says so and gives the reason; it is never reported as gone.
 - If Trinetra refuses one link, only that link is dropped, and the result says which one is not available and how to read the error on the host.
 
 ## What it cannot do

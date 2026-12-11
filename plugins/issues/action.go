@@ -53,8 +53,10 @@ func draftAction(ctx context.Context, p *pluginsdk.Plugin, req protocol.ActionRe
 	switch {
 	case late:
 		return protocol.ActionResult{Message: lateErrorLine}, nil
-	case err != nil:
+	case err != nil && strings.Contains(err.Error(), "no error with id"):
 		return protocol.ActionResult{Message: noErrorLine}, nil
+	case err != nil:
+		return protocol.ActionResult{Message: "The error could not be read: " + errText(err) + "."}, nil
 	case d.ErrID != id:
 		return protocol.ActionResult{Message: noErrorLine}, nil
 	}

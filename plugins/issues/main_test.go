@@ -48,7 +48,7 @@ func TestManifestIsValid(t *testing.T) {
 	}
 	wantSlots := []slot{
 		{manifest.SlotErrorAction, "draft", "Draft bug report", manifest.RoleAdmin, 10},
-		{manifest.SlotAlertAction, "open-issue", "Open issue", manifest.RoleAdmin, 50},
+		{manifest.SlotAlertAction, "open-issue", "Draft issue", manifest.RoleAdmin, 50},
 		{manifest.SlotSettingsForm, "settings", "Issues", manifest.RoleAdmin, 0},
 	}
 	if !slices.Equal(slots, wantSlots) {
@@ -66,7 +66,7 @@ func TestManifestIsValid(t *testing.T) {
 			t.Errorf("action %s has permission %s", a.ID, a.Permission)
 		}
 	}
-	wantActions := []action{{"draft", "Draft bug report", manifest.RoleAdmin, false}, {"open-issue", "Open issue", manifest.RoleAdmin, false}}
+	wantActions := []action{{"draft", "Draft bug report", manifest.RoleAdmin, false}, {"open-issue", "Draft issue", manifest.RoleAdmin, false}}
 	if !slices.Equal(actions, wantActions) {
 		t.Errorf("actions %+v", actions)
 	}

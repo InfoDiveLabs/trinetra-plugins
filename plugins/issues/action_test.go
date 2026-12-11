@@ -313,3 +313,13 @@ func TestRedactionInDraftAction(t *testing.T) {
 		t.Errorf("body %q", b)
 	}
 }
+
+func TestDraftActionReportsUnreadableJournal(t *testing.T) {
+	d := realDetail()
+	h := startActions(t, nil, journalWith(d))
+	h.RefuseMethod(protocol.MethodError)
+	res := invoke(t, h, "draft", d.ErrID, nil)
+	if res.OK || !strings.HasPrefix(res.Message, "The error could not be read: ") || strings.Contains(res.Message, "no longer") {
+		t.Fatalf("result %+v", res)
+	}
+}
