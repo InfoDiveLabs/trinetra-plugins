@@ -102,7 +102,7 @@ func settingsLink() pluginsdk.Widget {
 }
 
 func (v *view) notes(extra ...string) []string {
-	n := append([]string(nil), v.Problems...)
+	var n []string
 	if l := v.Lim; l.GuestsShown < l.GuestsTotal {
 		n = append(n, fmt.Sprintf("Graphs and series cover %d of %d guests (the plugin keeps at most %d so it stays under the host's series limit).", l.GuestsShown, l.GuestsTotal, maxGuestSeries))
 	}
@@ -366,7 +366,7 @@ func (v *view) maxAge() time.Duration {
 	return v.MaxAge
 }
 
-// pageWidgets renders the nav page (at most 9 widgets) and its state: unconfigured shows the host's own prompt.
+// pageWidgets renders the nav page (at most 10 widgets) and its state: unconfigured shows the host's own prompt.
 func pageWidgets(v *view) ([]pluginsdk.Widget, string) {
 	if !configured(v) {
 		if v != nil && len(v.Problems) > 0 {
@@ -388,6 +388,9 @@ func pageWidgets(v *view) ([]pluginsdk.Widget, string) {
 		guests = guests[:maxGuestRows]
 	}
 	var out []pluginsdk.Widget
+	if len(v.Problems) > 0 {
+		out = append(out, warningLine("Problems", v.Problems))
+	}
 	if n := v.notes(extra...); len(n) > 0 {
 		out = append(out, warningLine("Notes", n))
 	}
@@ -427,6 +430,9 @@ func panelWidgets(v *view) []pluginsdk.Widget {
 	}
 	d := v.Data
 	var out []pluginsdk.Widget
+	if p := problemLines(v); len(p) > 0 {
+		out = append(out, warningLine("Problems", p))
+	}
 	if d.PVE.Configured {
 		running := 0
 		for _, g := range d.PVE.Guests {
@@ -444,9 +450,12 @@ func panelWidgets(v *view) []pluginsdk.Widget {
 		if online < len(d.PVE.Nodes) {
 			nodeTone = "crit"
 		}
-		out = append(out,
-			pluginsdk.Stat("Guests running", fmt.Sprintf("%d of %d", running, len(d.PVE.Guests)), ""),
-			pluginsdk.StatTone(pluginsdk.Stat("Nodes online", fmt.Sprintf("%d of %d", online, len(d.PVE.Nodes)), ""), nodeTone))
+		if d.PVE.GuestsErr == nil || len(d.PVE.Guests) > 0 {
+			out = append(out, pluginsdk.Stat("Guests running", fmt.Sprintf("%d of %d", running, len(d.PVE.Guests)), ""))
+		}
+		if d.PVE.NodesErr == nil || len(d.PVE.Nodes) > 0 {
+			out = append(out, pluginsdk.StatTone(pluginsdk.Stat("Nodes online", fmt.Sprintf("%d of %d", online, len(d.PVE.Nodes)), ""), nodeTone))
+		}
 		full, any := 0.0, false
 		for _, s := range d.PVE.Storage {
 			if s.Active {
@@ -460,7 +469,7 @@ func panelWidgets(v *view) []pluginsdk.Widget {
 			out = append(out, pluginsdk.StatTone(pluginsdk.Stat("Fullest storage", fmt.Sprintf("%.0f%%", full), ""), tone(full)))
 		}
 	}
-	if d.PBS.Configured {
+	if d.PBS.Configured && (d.PBS.TaskErr == nil || len(d.PBS.Tasks) > 0) {
 		failed := len(failedBackups(&d.PBS, v.Now, v.maxAge()))
 		stale := len(staleBackups(d, v.Now, v.maxAge()))
 		bt := "ok"

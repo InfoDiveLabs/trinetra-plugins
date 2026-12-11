@@ -209,8 +209,12 @@ func TestClusterPageShowsErrorsAndLimits(t *testing.T) {
 	v.Problems = []string{"PVE nodes: authentication failed (HTTP 401)"}
 	v.Lim.GuestsTotal, v.Lim.GuestsShown = 500, 40
 	ws := pageOf(v)
+	p := find(ws, "Problems")
+	if p == nil || ws[0].Title != "Problems" || p.Variant != "compact" || !strings.Contains(p.Text.Text, "authentication failed") {
+		t.Fatalf("problems = %+v", p)
+	}
 	n := find(ws, "Notes")
-	if n == nil || ws[0].Title != "Notes" || n.Variant != "compact" || !strings.Contains(n.Text.Text, "authentication failed") || !strings.Contains(n.Text.Text, "40 of 500") {
+	if n == nil || n.Variant != "compact" || !strings.Contains(n.Text.Text, "40 of 500") || strings.Contains(n.Text.Text, "authentication") {
 		t.Fatalf("notes = %+v", n)
 	}
 }
@@ -295,5 +299,29 @@ func TestUnnamedGuestShowsVMID(t *testing.T) {
 	w := guestTable([]Guest{{VMID: "300", Type: "qemu", Node: "n", Status: "stopped"}})
 	if c := w.Table.Cells[0][1]; c.Text != "300" || c.Empty {
 		t.Fatalf("name cell = %+v", c)
+	}
+}
+
+func TestPanelDoesNotShowGreenZerosOnFirstPollFailure(t *testing.T) {
+	err := errors.New("connection refused")
+	v := &view{Data: &Data{At: fixedClock(), PVE: PVEData{Configured: true, NodesErr: err, Guests: []Guest{{Name: "a", Status: "running"}}}}, Now: fixedClock()}
+	ws := panelWidgets(v)
+	if w := find(ws, "Problems"); w == nil || !strings.Contains(w.Text.Text, "connection refused") {
+		t.Fatalf("no problems line: %+v", ws)
+	}
+	if w := find(ws, "Nodes online"); w != nil {
+		t.Fatalf("nodes stat on a failed read: %+v", w.Stat)
+	}
+}
+
+func TestPanelDoesNotShowZeroBackupProblemsWhenTasksUnread(t *testing.T) {
+	err := errors.New("HTTP 500")
+	v := &view{Data: &Data{At: fixedClock(), PBS: PBSData{Configured: true, TaskErr: err, Datastores: []Datastore{{Name: "ds"}}}}, Now: fixedClock()}
+	ws := panelWidgets(v)
+	if w := find(ws, "Problems"); w == nil || !strings.Contains(w.Text.Text, "HTTP 500") {
+		t.Fatalf("no problems line: %+v", ws)
+	}
+	if w := find(ws, "Backup problems"); w != nil {
+		t.Fatalf("backup stat with unread tasks: %+v", w.Stat)
 	}
 }
