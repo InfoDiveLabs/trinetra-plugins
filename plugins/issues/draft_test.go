@@ -77,7 +77,7 @@ func leakyDetail() (protocol.ErrorDetail, string) {
 var leakNeedles = []string{"web-1", "acme", "edge-7", "suraj", "192.168.1.20", "192.168", "fe80::1", "52:54:00:ab:cd:ef",
 	ghToken, jwtToken, "eyJhbGci", "vault", "billing-api", "registry", "ops@", "db-2", "/home/"}
 
-const awaitingRedactFix = true
+const awaitingRedactFix = false
 
 var reviewMessage = "write ip6 ::->2001:db8::1: sendto: no route to host; bind fe80::5054:ff:feab:cdef: in use\n" +
 	"node web-1 unreachable; WEB-1:22\n" +
@@ -138,6 +138,16 @@ func TestTrinetraDraftLeaksNothing(t *testing.T) {
 		t.Skipf("pending the redact.go rework (review C1-C5); still leaks %q", found)
 	}
 	t.Errorf("review forms leak: %q", found)
+}
+
+func TestTrinetraDraftKeepsUsefulParts(t *testing.T) {
+	d := protocol.ErrorDetail{ErrorGroup: protocol.ErrorGroup{ErrID: "3fa9c1d2e4b7", Component: "web", Count: 1,
+		Message: `Get "https://vault.acme.internal/v1/secret?x=1": EOF`},
+		Occurrences: []protocol.ErrorOccurrence{{Time: 1, Fields: map[string]string{"call": "Plugin.Errors"}}}}
+	p := parseDraft(t, trinetraDraft(d, testEnv, "n", nil))
+	if !strings.Contains(p.body, `Get "https://[host]/[path]": EOF`) || !strings.Contains(p.body, "call: Plugin.Errors") {
+		t.Errorf("body:\n%s", p.body)
+	}
 }
 
 func TestKnownNames(t *testing.T) {

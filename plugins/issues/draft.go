@@ -66,7 +66,12 @@ func searchURL(errID string) string {
 
 func trinetraDraft(d protocol.ErrorDetail, env protocol.ErrorEnv, node string, labels []string) string {
 	newest := newestOccurrence(d)
-	r := newRedactor(knownNames(d, newest, node))
+	h, n := knownNames(d, newest, node)
+	inputs := []string{d.Stack, d.Message, d.Component, d.ErrID, d.PluginVersion, env.Version, env.OS + "/" + env.Arch, env.Isolation}
+	for k, v := range newest.Fields {
+		inputs = append(inputs, k, v)
+	}
+	r := newRedactor(h, n, append(inputs, labels...)...)
 	dr := &draft{repo: trinetraRepo, hasStack: d.Stack != ""}
 	if dr.hasStack {
 		dr.stack = strings.Split(r.stack(d.Stack), "\n")
