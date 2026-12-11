@@ -76,13 +76,13 @@ func TestRecentSection(t *testing.T) {
 	if !slices.Equal(labels, []string{"Time", "Verb", "User", "Result"}) || titles != 1 || len(tb.Cells) != 2 {
 		t.Fatalf("cols %v titles %d rows %d", labels, titles, len(tb.Cells))
 	}
-	if tb.Cells[0][1].Text != "start" || tb.Cells[0][2].Text != "unattended (plugin auto)" || tb.Cells[0][0].Text != "just now" {
+	if tb.Cells[0][1].Text != "Start" || tb.Cells[0][2].Text != "unattended (plugin auto)" || tb.Cells[0][0].Text != "just now" {
 		t.Errorf("newest row %+v", tb.Cells[0])
 	}
-	if tb.Cells[1][1].Text != "stop" || tb.Cells[1][2].Text != "alice" {
+	if tb.Cells[1][1].Text != "Stop" || tb.Cells[1][2].Text != "alice" {
 		t.Errorf("older row %+v", tb.Cells[1])
 	}
-	if r := tb.Cells[0][3]; !r.Badge || r.Tone != "ok" || r.Text != "ok" {
+	if r := tb.Cells[0][3]; !r.Badge || r.Tone != "ok" || r.Text != "Done" {
 		t.Errorf("result %+v", r)
 	}
 
@@ -90,7 +90,7 @@ func TestRecentSection(t *testing.T) {
 	if len(db.Cells) != 1 || db.Cells[0][2].Text != "bob" {
 		t.Fatalf("db rows %+v", db.Cells)
 	}
-	if r := db.Cells[0][3]; !r.Badge || r.Tone != "crit" || r.Text != "failed" {
+	if r := db.Cells[0][3]; !r.Badge || r.Tone != "crit" || r.Text != "Failed" {
 		t.Errorf("failure result %+v", r)
 	}
 

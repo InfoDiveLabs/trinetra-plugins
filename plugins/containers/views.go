@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/manifest"
@@ -44,14 +45,21 @@ func ago(t, ref time.Time) string {
 	return fmt.Sprintf("%d d ago", int(d/(24*time.Hour)))
 }
 
+func sentence(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
 func resultCell(r string) protocol.Cell {
 	switch r {
 	case "ok":
-		return pluginsdk.BadgeCell(r, "ok")
+		return pluginsdk.BadgeCell("Done", "ok")
 	case protocol.JobRunning:
-		return pluginsdk.BadgeCell(r, "warn")
+		return pluginsdk.BadgeCell(sentence(r), "warn")
 	}
-	return pluginsdk.BadgeCell(r, "crit")
+	return pluginsdk.BadgeCell(sentence(r), "crit")
 }
 
 // sectionWidgets lists the recent actions on container, newest first; none when it has no history.
@@ -71,7 +79,7 @@ func sectionWidgets(container string, recent []entry, ref time.Time) []protocol.
 			}
 			user = pluginsdk.TextCell(text)
 		}
-		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(ago(e.at, ref)), pluginsdk.TextCell(e.verb), user, resultCell(e.result)})
+		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(ago(e.at, ref)), pluginsdk.TextCell(sentence(e.verb)), user, resultCell(e.result)})
 	}
 	if len(cells) == 0 {
 		return nil
