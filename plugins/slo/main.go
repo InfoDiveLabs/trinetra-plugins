@@ -36,6 +36,7 @@ type objState struct {
 	err     string
 	checked bool
 	waiting bool
+	choose  bool
 	chunk   time.Duration
 	short   bool
 	fast    bool
@@ -197,10 +198,10 @@ func (a *app) release(name string, s *objState) []alertOp {
 	set := func(cur *bool) func() { return func() { a.mu.Lock(); *cur = false; a.mu.Unlock() } }
 	var ops []alertOp
 	if s.fast {
-		ops = append(ops, alertOp{resolve: true, key: fastKey(name), body: statusWaiting, apply: set(&s.fast)})
+		ops = append(ops, alertOp{resolve: true, key: fastKey(name), body: "waiting for checks", apply: set(&s.fast)})
 	}
 	if s.slow {
-		ops = append(ops, alertOp{resolve: true, key: slowKey(name), body: statusWaiting, apply: set(&s.slow)})
+		ops = append(ops, alertOp{resolve: true, key: slowKey(name), body: "waiting for checks", apply: set(&s.slow)})
 	}
 	return ops
 }
@@ -267,10 +268,11 @@ func (a *app) evaluate() {
 		a.mu.Lock()
 		s.checked = true
 		s.waiting = o.Check != "" && errors.Is(err, pluginsdk.ErrUnavailable)
+		s.choose = s.waiting && strings.HasSuffix(err.Error(), reasonChoose)
 		if s.waiting {
 			s.err, s.short, s.verdict = "", false, Verdict{}
 			a.mu.Unlock()
-			a.p.Logf("info", "%s: %v", statusWaiting, err)
+			a.p.Logf("info", "waiting for checks: %v", err)
 			ops = append(ops, a.release(o.Name, s)...)
 			continue
 		}
@@ -362,6 +364,8 @@ type ObjState struct {
 	Err     string
 	Checked bool
 	Waiting bool
+	Choose  bool
+	Checks  bool
 	Short   bool
 	Fast    bool
 	Slow    bool
@@ -371,8 +375,12 @@ func (a *app) snapshot() ([]Objective, map[string]ObjState, []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := make(map[string]ObjState, len(a.st))
+	uses := map[string]bool{}
+	for _, o := range a.objs {
+		uses[o.Name] = o.Check != ""
+	}
 	for n, s := range a.st {
-		st[n] = ObjState{Verdict: s.verdict, Err: s.err, Checked: s.checked, Waiting: s.waiting, Short: s.short, Fast: s.fast, Slow: s.slow}
+		st[n] = ObjState{Verdict: s.verdict, Err: s.err, Checked: s.checked, Waiting: s.waiting, Choose: s.choose, Checks: uses[n], Short: s.short, Fast: s.fast, Slow: s.slow}
 	}
 	return append([]Objective(nil), a.objs...), st, append([]string(nil), a.errs...)
 }
@@ -381,12 +389,14 @@ func (a *app) reportStatus() {
 	objs, st, errs := a.snapshot()
 	state, msg := "ok", fmt.Sprintf("%d objectives", len(objs))
 	var problems []string
-	var noData, failed, waiting, short []string
+	var noData, failed, install, choose, short []string
 	for _, o := range objs {
 		s := st[o.Name]
 		switch {
+		case s.Waiting && s.Choose:
+			choose = append(choose, o.Name)
 		case s.Waiting:
-			waiting = append(waiting, o.Name)
+			install = append(install, o.Name)
 		case s.Err != "":
 			failed = append(failed, o.Name)
 		case s.Checked && !s.Verdict.HasBudget:
@@ -398,8 +408,11 @@ func (a *app) reportStatus() {
 	if len(failed) > 0 {
 		problems = append(problems, "series read failed for "+strings.Join(failed, ", "))
 	}
-	if len(waiting) > 0 {
-		problems = append(problems, statusWaiting+" for "+strings.Join(waiting, ", "))
+	if len(install) > 0 {
+		problems = append(problems, waitInstall+" ("+strings.Join(install, ", ")+")")
+	}
+	if len(choose) > 0 {
+		problems = append(problems, waitChoose+" ("+strings.Join(choose, ", ")+")")
 	}
 	if len(noData) > 0 {
 		problems = append(problems, "no data yet for "+strings.Join(noData, ", "))

@@ -17,11 +17,13 @@ func okState(good, remaining float64) ObjState {
 }
 
 func TestObjectivesTable(t *testing.T) {
-	objs := []Objective{obj("web"), obj("burn"), obj("wait"), obj("over"), obj("zero")}
+	objs := []Objective{obj("web"), obj("burn"), obj("wait"), obj("over"), obj("zero"), obj("pick"), obj("cold")}
 	st := map[string]ObjState{
 		"web":  okState(99.9, 60),
 		"burn": {Checked: true, Fast: true, Verdict: Verdict{HasBudget: true, GoodPct: 97, Remaining: 20}},
 		"wait": {Waiting: true},
+		"pick": {Waiting: true, Choose: true},
+		"cold": {Checked: true, Checks: true},
 		"over": okState(100, 250),
 		"zero": okState(0, -50),
 	}
@@ -35,7 +37,7 @@ func TestObjectivesTable(t *testing.T) {
 			t.Fatal("stat widget")
 		}
 	}
-	if tb == nil || len(tb.Cells) != 5 {
+	if tb == nil || len(tb.Cells) != 7 {
 		t.Fatalf("table = %+v", tb)
 	}
 	want := []string{"Objective", "Target", "Current", "Budget left", "State"}
@@ -55,8 +57,14 @@ func TestObjectivesTable(t *testing.T) {
 		t.Fatalf("burn = %+v", burn)
 	}
 	wait := tb.Cells[2]
-	if wait[4].Text != "waiting for checks@1" || wait[4].Tone != "muted" || !wait[4].Badge || !wait[2].Empty || !wait[3].Empty {
+	if wait[4].Text != "Install a checks provider such as Uptime to track this objective." || wait[4].Tone != "muted" || !wait[4].Badge || !wait[2].Empty || !wait[3].Empty {
 		t.Fatalf("wait = %+v", wait)
+	}
+	if pick := tb.Cells[5]; pick[4].Text != "Choose which plugin provides checks under Integrations → SLO." {
+		t.Fatalf("pick = %+v", pick)
+	}
+	if cold := tb.Cells[6]; cold[4].Text != "Waiting for the first checks." {
+		t.Fatalf("cold = %+v", cold)
 	}
 	if m := tb.Cells[3][3].Meter; m == nil || *m != 1 {
 		t.Fatalf("over 100%% not clamped: %+v", tb.Cells[3][3])

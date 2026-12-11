@@ -17,8 +17,11 @@ const (
 	firstChunk    = 7 * 24 * time.Hour
 	maxChunkReads = 100
 
-	statusWaiting = "waiting for " + checksRef
-	statusShort   = "collecting history"
+	waitInstall  = "Install a checks provider such as Uptime to track this objective."
+	waitChoose   = "Choose which plugin provides checks under Integrations → SLO."
+	waitFirst    = "Waiting for the first checks."
+	reasonChoose = "choose a provider"
+	statusShort  = "collecting history"
 )
 
 type rangeFetch func(from, to int64) (pts []pluginsdk.SeriesPoint, truncated bool, err error)

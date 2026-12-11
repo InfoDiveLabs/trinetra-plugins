@@ -35,7 +35,7 @@ mem  series=mem good="< 85"  target=99.5 window=30d
 api  series=checks:api target=99.9 window=30d
 ```
 
-- Until a provider is bound, the objective shows `waiting for checks@1` and the other objectives keep running.
+- Until a provider is bound, the objective says whether to install a checks provider or choose one under Integrations → SLO, and the other objectives keep running.
 - Long windows are read in pieces. If the host reports a reply as too large or truncated, the window is split down to one-hour pieces; if even that fails the objective shows `error` rather than a figure computed on partial data.
 - When the host keeps less history than `window`, the figures use what exists and the objective reads `collecting history` and the plugin stays healthy.
 - It needs host API 1.2.

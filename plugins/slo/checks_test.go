@@ -93,11 +93,11 @@ func TestSLOUnboundStatus(t *testing.T) {
 	t.Cleanup(a.stop)
 	waitFor(t, "waiting and evaluated", func() bool {
 		w, c := tableRow(t, h, "web"), tableRow(t, h, "calm")
-		return w != nil && c != nil && w[len(w)-1] == "waiting for checks@1" && c[len(c)-1] == "ok"
+		return w != nil && c != nil && w[len(w)-1] == "Install a checks provider such as Uptime to track this objective." && c[len(c)-1] == "ok"
 	})
 	waitFor(t, "status names the wait", func() bool {
 		s := h.Status()
-		return strings.Contains(s.Message, "waiting for checks@1")
+		return strings.Contains(s.Message, "Install a checks provider such as Uptime")
 	})
 	if len(h.Alerts()) != 0 {
 		t.Fatalf("alerts: %+v", h.Alerts())
@@ -254,6 +254,22 @@ func TestSLOWaitingResolvesOpenAlerts(t *testing.T) {
 	})
 	waitFor(t, "waiting row", func() bool {
 		r := tableRow(t, h, "web")
-		return r != nil && r[len(r)-1] == statusWaiting
+		return r != nil && r[len(r)-1] == waitInstall
+	})
+}
+
+func TestSLOChooseProviderStatus(t *testing.T) {
+	h := pluginsdktest.New(t, "slo", perms, map[string]any{
+		"objectives": []string{`web series=checks:web target=99 window=24h`},
+	})
+	h.SetCapUnavailable("checks@1", "choose a provider")
+	a := newApp()
+	a.every = 20 * time.Millisecond
+	h.Start(a.p)
+	t.Cleanup(a.stop)
+	waitFor(t, "choose copy", func() bool {
+		r := tableRow(t, h, "web")
+		return r != nil && r[len(r)-1] == "Choose which plugin provides checks under Integrations → SLO." &&
+			strings.Contains(h.Status().Message, "Choose which plugin provides checks under Integrations → SLO.")
 	})
 }
