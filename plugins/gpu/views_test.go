@@ -39,7 +39,7 @@ func TestGPUWidgetsUntitled(t *testing.T) {
 	if row[2].Meter == nil || *row[2].Meter != 0.4 || row[3].Meter == nil || *row[3].Meter != 0.5 {
 		t.Fatalf("meters = %+v %+v", row[2], row[3])
 	}
-	if tbl.Cols[4].Align != "end" || row[4].Tone != "warn" || row[4].Text != "90 C" {
+	if tbl.Cols[4].Align != "end" || row[4].Tone != "warn" || row[4].Text != "90 °C" {
 		t.Fatalf("temperature = %+v %+v", tbl.Cols[4], row[4])
 	}
 	if !row[5].Empty || !row[6].Empty {
@@ -86,11 +86,44 @@ func TestMeterClamped(t *testing.T) {
 	}
 }
 
-func TestNoGPUWithNotesShowsOnlyNotes(t *testing.T) {
-	v := View{Notes: []string{"nvidia-smi failed"}}
+func TestNoGPUWithErrorsShowsProblems(t *testing.T) {
+	v := View{Errs: []string{"nvidia-smi failed"}}
 	for _, ws := range [][]protocol.Widget{panelWidgets(v, 85), sectionWidgets(v, 85)} {
-		if len(ws) != 1 || ws[0].Variant != "compact" || ws[0].Title != "Notes" {
+		if len(ws) != 1 || ws[0].Variant != "compact" || ws[0].Title != "Problems" || ws[0].Text.Text != "nvidia-smi failed" {
 			t.Fatalf("widgets = %+v", ws)
+		}
+	}
+}
+
+func TestLimitLinesAreNotes(t *testing.T) {
+	v := View{Notes: []string{"40 GPUs found, only the first 16 are tracked."}}
+	for _, ws := range [][]protocol.Widget{panelWidgets(v, 85), sectionWidgets(v, 85)} {
+		if len(ws) != 1 || ws[0].Title != "Notes" {
+			t.Fatalf("widgets = %+v", ws)
+		}
+	}
+}
+
+func TestTemperatureUnitIsDegreesCelsius(t *testing.T) {
+	v := View{GPUs: []GPU{{ID: "0", TempC: fp(90)}}}
+	var got string
+	for _, w := range sectionWidgets(v, 85) {
+		if w.Table != nil {
+			got = w.Table.Cells[0][4].Text
+			if w.Title != "Cards" {
+				t.Errorf("table title %q", w.Title)
+			}
+		}
+		if w.Timeseries != nil && w.Title == "Temperature" && w.Timeseries.Unit != "°C" {
+			t.Errorf("chart unit %q", w.Timeseries.Unit)
+		}
+	}
+	if got != "90 °C" {
+		t.Errorf("cell = %q", got)
+	}
+	for _, w := range panelWidgets(v, 85) {
+		if w.Title == "Hottest" && w.Stat.Unit != "°C" {
+			t.Errorf("stat unit %q", w.Stat.Unit)
 		}
 	}
 }

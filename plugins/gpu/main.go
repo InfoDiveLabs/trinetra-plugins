@@ -128,7 +128,7 @@ func (a *app) pollOnce(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	v := View{GPUs: r.GPUs, Total: r.Total, Notes: r.Errs}
+	v := View{GPUs: r.GPUs, Total: r.Total, Errs: r.Errs}
 	if r.Total > len(r.GPUs) {
 		v.Notes = append(v.Notes, fmt.Sprintf("%d GPUs found, only the first %d are tracked.", r.Total, len(r.GPUs)))
 	}

@@ -12,6 +12,7 @@ import (
 type View struct {
 	GPUs  []GPU
 	Total int
+	Errs  []string
 	Notes []string
 }
 
@@ -42,10 +43,14 @@ func readingCell(p *float64, f, u, tone string) protocol.Cell {
 }
 
 func notesWidget(v View) []pluginsdk.Widget {
-	if len(v.Notes) == 0 {
-		return nil
+	var out []pluginsdk.Widget
+	if len(v.Errs) > 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Problems", strings.Join(v.Errs, "\n"))))
 	}
-	return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Notes", strings.Join(v.Notes, "\n")))}
+	if len(v.Notes) > 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Notes", strings.Join(v.Notes, "\n"))))
+	}
+	return out
 }
 
 func chart(title, unitName, metric string, gpus []GPU, has func(GPU) bool) pluginsdk.Widget {
@@ -87,12 +92,12 @@ func sectionWidgets(v View, warn float64) []pluginsdk.Widget {
 			name = pluginsdk.TextCell(g.Name)
 		}
 		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(g.ID), name, utilCell(g.Util), memCell(g),
-			readingCell(g.TempC, "%.0f", " C", tone), readingCell(g.PowerW, "%.0f", " W", ""), readingCell(g.FreqMHz, "%.0f", " MHz", "")})
+			readingCell(g.TempC, "%.0f", " °C", tone), readingCell(g.PowerW, "%.0f", " W", ""), readingCell(g.FreqMHz, "%.0f", " MHz", "")})
 	}
-	out = append(out, pluginsdk.TypedTable("Details", cols, cells))
+	out = append(out, pluginsdk.TypedTable("Cards", cols, cells))
 	return append(out,
 		chart("Utilisation", "%", "util_pct", v.GPUs, func(g GPU) bool { return g.Util != nil }),
-		chart("Temperature", "C", "temp_c", v.GPUs, func(g GPU) bool { return g.TempC != nil }))
+		chart("Temperature", "°C", "temp_c", v.GPUs, func(g GPU) bool { return g.TempC != nil }))
 }
 
 // panelWidgets renders the dashboard panel; with no GPU it is empty.
@@ -118,7 +123,7 @@ func panelWidgets(v View, warn float64) []pluginsdk.Widget {
 		out = append(out, w)
 	}
 	if hot != nil {
-		w := pluginsdk.Stat("Hottest", fmt.Sprintf("%.0f", *hot.TempC), "C")
+		w := pluginsdk.Stat("Hottest", fmt.Sprintf("%.0f", *hot.TempC), "°C")
 		w.Stat.Hint = hot.ID
 		tone := "ok"
 		if *hot.TempC >= warn {
