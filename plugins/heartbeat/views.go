@@ -5,6 +5,8 @@ import (
 	"net"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 )
@@ -54,11 +56,22 @@ func outputCell(s string) pluginsdk.Cell {
 	return pluginsdk.TextCell(s)
 }
 
-// groupID derives a valid, unique group id for check number i.
-func groupID(i int) string { return fmt.Sprintf("c%d", i+1) }
+// checkID is the name when it is a valid link parameter value, else "n<index>".
+func checkID(name string, i int) string {
+	ok := name != "" && len(name) <= 128 && utf8.ValidString(name)
+	for _, r := range name {
+		if unicode.IsControl(r) || r == 0x061c || r == 0x200e || r == 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+			ok = false
+		}
+	}
+	if ok {
+		return name
+	}
+	return fmt.Sprintf("n%d", i)
+}
 
-// pageWidgets returns the check table and, per check, its copyable snippets; without a token secret or checks it returns nothing and state "unconfigured".
-func pageWidgets(checks []checkView, base string, configured bool) (ws []pluginsdk.Widget, state string) {
+// pageWidgets returns the check table and the snippets of the selected check (the first when selected is unknown); without a token secret or checks it returns nothing and state "unconfigured".
+func pageWidgets(checks []checkView, base string, configured bool, selected string) (ws []pluginsdk.Widget, state string) {
 	if !configured || len(checks) == 0 {
 		return nil, "unconfigured"
 	}
@@ -68,40 +81,45 @@ func pageWidgets(checks []checkView, base string, configured bool) (ws []plugins
 		{Label: "Last ping", Align: "end"},
 		{Label: "Next due", Align: "end"},
 		{Label: "Last output", Wrap: true, Mono: true, Priority: "low"},
+		{Label: "Set up"},
 	}
 	cells := make([][]pluginsdk.Cell, 0, len(checks))
-	for _, r := range checks {
-		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), timeCell(r.NextDue), outputCell(r.Output)})
+	pick := checks[0]
+	for i, r := range checks {
+		id := checkID(r.Name, i)
+		if id == selected {
+			pick = r
+		}
+		link := pluginsdk.LinkCell("Snippets", pluginsdk.RefPageParam("checks", "check", id))
+		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), timeCell(r.NextDue), outputCell(r.Output), link})
 	}
 	ws = append(ws, pluginsdk.TypedTable("Checks", cols, cells))
-	for i, r := range checks {
-		ws = append(ws, pluginsdk.Grouped(groupID(i), Snippets(pingURL(base, r.Token), r.Name)...)...)
-	}
+	ws = append(ws, pluginsdk.Grouped("setup", Snippets(pingURL(base, pick.Token), pick.Name)...)...)
 	return ws, ""
 }
 
 // Snippets returns the ping URL and copy-paste integrations for check name, as code widgets.
-func Snippets(url, name string) []pluginsdk.Widget {
+func Snippets(u, name string) []pluginsdk.Widget {
 	curl := "curl -fsS -m 10 --retry 3 "
 	return []pluginsdk.Widget{
-		pluginsdk.Code(name+" ping URL", url),
+		pluginsdk.Code(name+" ping URL", u),
 		pluginsdk.Code("curl", strings.Join([]string{
 			"# success",
-			curl + url,
+			curl + u,
 			"# signal the start, then report the exit code and the last output",
-			curl + url + "/start",
+			curl + u + "/start",
 			"./job.sh > /tmp/job.log 2>&1",
-			curl + "--data-binary @/tmp/job.log " + url + "/$?",
+			curl + "--data-binary @/tmp/job.log " + u + "/$?",
 		}, "\n")),
-		pluginsdk.Code("restic", "restic backup /data && "+curl+url),
-		pluginsdk.Code("borgmatic", "# in the borgmatic configuration\nhealthchecks:\n    ping_url: "+url),
+		pluginsdk.Code("restic", "restic backup /data && "+curl+u),
+		pluginsdk.Code("borgmatic", "# in the borgmatic configuration\nhealthchecks:\n    ping_url: "+u),
 		pluginsdk.Code("Proxmox backup (vzdump hook script)", strings.Join([]string{
 			"# /usr/local/bin/vzdump-hook.sh, then add: script: /usr/local/bin/vzdump-hook.sh to /etc/vzdump.conf",
 			"#!/bin/bash",
 			`case "$1" in`,
-			"  job-start) " + curl + url + "/start ;;",
-			"  job-end) " + curl + url + " ;;",
-			"  job-abort) " + curl + url + "/fail ;;",
+			"  job-start) " + curl + u + "/start ;;",
+			"  job-end) " + curl + u + " ;;",
+			"  job-abort) " + curl + u + "/fail ;;",
 			"esac",
 			"exit 0",
 		}, "\n")),

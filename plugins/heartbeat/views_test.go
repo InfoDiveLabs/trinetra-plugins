@@ -1,11 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
@@ -24,7 +26,7 @@ func sampleRows() []checkView {
 }
 
 func TestChecksTable(t *testing.T) {
-	ws, state := pageWidgets(sampleRows(), "http://hb.example.com", true)
+	ws, state := pageWidgets(sampleRows(), "http://hb.example.com", true, "")
 	if state != "" {
 		t.Fatalf("state %q", state)
 	}
@@ -44,7 +46,7 @@ func TestChecksTable(t *testing.T) {
 		t.Fatal("no table")
 	}
 	cols := tbl.Table.Cols
-	want := []string{"Check", "State", "Last ping", "Next due", "Last output"}
+	want := []string{"Check", "State", "Last ping", "Next due", "Last output", "Set up"}
 	if len(cols) != len(want) {
 		t.Fatalf("cols %+v", cols)
 	}
@@ -105,7 +107,7 @@ func validRow(row []protocol.Cell) error {
 
 func TestSnippetsAreCode(t *testing.T) {
 	rows := sampleRows()
-	ws, _ := pageWidgets(rows, "http://hb.example.com", true)
+	ws, _ := pageWidgets(rows, "http://hb.example.com", true, "")
 	url := "http://hb.example.com/ping/" + testToken()
 	groups := map[string][]protocol.Widget{}
 	var order []string
@@ -124,7 +126,7 @@ func TestSnippetsAreCode(t *testing.T) {
 		}
 		groups[w.Group] = append(groups[w.Group], w)
 	}
-	if len(order) != len(rows) {
+	if len(order) != 1 {
 		t.Fatalf("groups %v", order)
 	}
 	for i, g := range order {
@@ -150,26 +152,84 @@ func TestSnippetsAreCode(t *testing.T) {
 }
 
 func TestUnconfigured(t *testing.T) {
-	ws, state := pageWidgets(sampleRows(), "http://x", false)
+	ws, state := pageWidgets(sampleRows(), "http://x", false, "")
 	if len(ws) != 0 || state != "unconfigured" {
 		t.Fatalf("%v %q", ws, state)
 	}
-	ws, state = pageWidgets(nil, "http://x", true)
+	ws, state = pageWidgets(nil, "http://x", true, "")
 	if len(ws) != 0 || state != "unconfigured" {
 		t.Fatalf("%v %q", ws, state)
 	}
 }
 
-func TestGroupIDsUnique(t *testing.T) {
-	rows := []checkView{{Name: "A B", Token: "t1"}, {Name: "a-b", Token: "t2"}}
-	ws, _ := pageWidgets(rows, "http://x", true)
-	seen := map[string]string{}
-	for _, w := range ws {
-		if w.Group != "" {
-			seen[w.Group] = w.Title
+func manyRows(n int) []checkView {
+	rows := make([]checkView, n)
+	for i := range rows {
+		rows[i] = checkView{Name: fmt.Sprintf("job-%d", i), Status: "up", Token: testToken()}
+	}
+	return rows
+}
+
+func TestWidgetCap(t *testing.T) {
+	for _, n := range []int{1, 4, 50, maxChecks} {
+		ws, _ := pageWidgets(manyRows(n), "http://x", true, "")
+		if len(ws) > 6 || len(ws) > pluginsdk.MaxWidgetsPerSlot {
+			t.Fatalf("%d checks give %d widgets", n, len(ws))
 		}
 	}
-	if len(seen) != 2 {
-		t.Fatalf("groups %v", seen)
+}
+
+func TestSetUpLinks(t *testing.T) {
+	ws, _ := pageWidgets(manyRows(3), "http://x", true, "")
+	cols := ws[0].Table.Cols
+	if cols[len(cols)-1].Label != "Set up" {
+		t.Fatalf("cols %+v", cols)
+	}
+	for i, row := range ws[0].Table.Cells {
+		c := row[len(row)-1]
+		want := pluginsdk.RefPageParam("checks", "check", fmt.Sprintf("job-%d", i))
+		if c.Href != want || c.Text == "" {
+			t.Fatalf("row %d link %+v", i, c)
+		}
+	}
+}
+
+func TestSelectedCheck(t *testing.T) {
+	rows := manyRows(3)
+	rows[1].Token = fakeToken("dG9rLXNlY29uZDAxMjM0") + fakeToken("NTY3ODk=")
+	ws, _ := pageWidgets(rows, "http://x", true, "job-1")
+	if ws[1].Title != "job-1 ping URL" || ws[1].Text.Text != "http://x/ping/"+rows[1].Token {
+		t.Fatalf("selected %+v", ws[1])
+	}
+}
+
+func TestBadCheckParamFallsBack(t *testing.T) {
+	rows := manyRows(3)
+	for _, p := range []string{"nope", "<b>ZZMARK</b>", "job-1\n", strings.Repeat("z", 5000), "JOB-1"} {
+		ws, state := pageWidgets(rows, "http://x", true, p)
+		if state != "" || len(ws) != 6 || ws[1].Title != "job-0 ping URL" {
+			t.Fatalf("param %.20q: state %q n %d", p, state, len(ws))
+		}
+		for _, w := range ws {
+			if w.Text != nil && strings.Contains(w.Text.Text+w.Title, "ZZMARK") {
+				t.Fatal("param echoed")
+			}
+		}
+	}
+}
+
+func TestUnsafeNameStillLinks(t *testing.T) {
+	rows := manyRows(3)
+	rows[1].Name = strings.Repeat("a", 200)
+	rows[2].Name = "x\u202ey"
+	ws, _ := pageWidgets(rows, "http://x", true, "")
+	for i := 1; i < 3; i++ {
+		if got, want := ws[0].Table.Cells[i][5].Href, pluginsdk.RefPageParam("checks", "check", fmt.Sprintf("n%d", i)); got != want {
+			t.Fatalf("row %d href %q", i, got)
+		}
+	}
+	ws, _ = pageWidgets(rows, "http://x", true, "n2")
+	if ws[1].Title != rows[2].Name+" ping URL" {
+		t.Fatalf("selected %q", ws[1].Title)
 	}
 }

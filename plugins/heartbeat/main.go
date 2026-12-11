@@ -64,7 +64,7 @@ func newApp(dataDir string, now func() time.Time) *app {
 		a.mu.Lock()
 		base, configured := baseURL(a.publicURL, a.listen), a.configured
 		a.mu.Unlock()
-		ws, state := pageWidgets(a.eng.Rows(), base, configured)
+		ws, state := pageWidgets(a.eng.Rows(), base, configured, req.Context.Params["check"])
 		return ws, state, nil
 	})
 	return a

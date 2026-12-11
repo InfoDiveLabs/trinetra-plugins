@@ -53,7 +53,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Heartbeat settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "checks", "title": "Heartbeat", "min_role": "admin", "section": "monitor", "icon": "clock", "order": 20}
+      {"slot": "nav.page", "id": "checks", "title": "Heartbeat", "min_role": "admin", "section": "monitor", "icon": "clock", "order": 70}
     ]
   }
 }
