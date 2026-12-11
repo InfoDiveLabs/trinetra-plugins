@@ -5,9 +5,8 @@ import (
 	"strings"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
-
-const emptyHint = "No GPU found. NVIDIA cards need nvidia-smi from the driver; AMD and Intel cards are read from /sys/class/drm."
 
 // View is what the slots render: the latest GPUs and notes about problems and limits.
 type View struct {
@@ -16,33 +15,35 @@ type View struct {
 	Notes []string
 }
 
-func pct(p *float64) string {
+func utilCell(p *float64) protocol.Cell {
 	if p == nil {
-		return "-"
+		return pluginsdk.EmptyCell()
 	}
-	return fmt.Sprintf("%.0f%%", *p)
+	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%%", *p), *p/100, "")
 }
 
-func memText(g GPU) string {
+func memCell(g GPU) protocol.Cell {
 	p, ok := g.MemPct()
 	if !ok {
-		return "-"
+		return pluginsdk.EmptyCell()
 	}
-	return fmt.Sprintf("%.0f%% (%.0f of %.0f MB)", p, *g.MemUsedMB, *g.MemTotalMB)
+	return pluginsdk.MeterCell(fmt.Sprintf("%.0f%% (%.0f of %.0f MB)", p, *g.MemUsedMB, *g.MemTotalMB), p/100, "")
 }
 
-func unit(p *float64, f, u string) string {
+func readingCell(p *float64, f, u, tone string) protocol.Cell {
 	if p == nil {
-		return "-"
+		return pluginsdk.EmptyCell()
 	}
-	return fmt.Sprintf(f, *p) + u
+	c := pluginsdk.TextCell(fmt.Sprintf(f, *p) + u)
+	c.Tone = tone
+	return c
 }
 
 func notesWidget(v View) []pluginsdk.Widget {
 	if len(v.Notes) == 0 {
 		return nil
 	}
-	return []pluginsdk.Widget{pluginsdk.Text("Notes", strings.Join(v.Notes, "\n"))}
+	return []pluginsdk.Widget{pluginsdk.Compact(pluginsdk.Text("Notes", strings.Join(v.Notes, "\n")))}
 }
 
 func chart(title, unitName, metric string, gpus []GPU, has func(GPU) bool) pluginsdk.Widget {
@@ -58,27 +59,45 @@ func chart(title, unitName, metric string, gpus []GPU, has func(GPU) bool) plugi
 	return pluginsdk.Timeseries(title, unitName, refs...)
 }
 
-// Section renders the host overview section: a GPU table and utilisation and temperature graphs.
-func Section(v View) []pluginsdk.Widget {
-	if len(v.GPUs) == 0 {
-		return append(notesWidget(v), pluginsdk.Text("GPU", emptyHint))
-	}
-	rows := make([][]string, 0, len(v.GPUs))
-	for _, g := range v.GPUs {
-		rows = append(rows, []string{g.ID, g.Name, pct(g.Util), memText(g), unit(g.TempC, "%.0f", " C"), unit(g.PowerW, "%.0f", " W"), unit(g.FreqMHz, "%.0f", " MHz")})
-	}
+// sectionWidgets renders the host overview section; with no GPU it is empty.
+func sectionWidgets(v View, warn float64) []pluginsdk.Widget {
 	out := notesWidget(v)
-	out = append(out, pluginsdk.Table("GPUs", []string{"GPU", "Name", "Utilisation", "Memory", "Temperature", "Power", "Frequency"}, rows))
-	out = append(out,
+	if len(v.GPUs) == 0 {
+		return out
+	}
+	cols := []pluginsdk.Column{
+		{Label: "GPU", Priority: "title"},
+		{Label: "Name", Priority: "low"},
+		{Label: "Utilisation"},
+		{Label: "Memory"},
+		{Label: "Temperature", Align: "end"},
+		{Label: "Power", Align: "end"},
+		{Label: "Frequency", Align: "end", Priority: "low"},
+	}
+	cells := make([][]protocol.Cell, 0, len(v.GPUs))
+	for _, g := range v.GPUs {
+		tone := ""
+		if g.TempC != nil && *g.TempC >= warn {
+			tone = "warn"
+		}
+		name := pluginsdk.EmptyCell()
+		if g.Name != "" {
+			name = pluginsdk.TextCell(g.Name)
+		}
+		cells = append(cells, []protocol.Cell{pluginsdk.TextCell(g.ID), name, utilCell(g.Util), memCell(g),
+			readingCell(g.TempC, "%.0f", " C", tone), readingCell(g.PowerW, "%.0f", " W", ""), readingCell(g.FreqMHz, "%.0f", " MHz", "")})
+	}
+	out = append(out, pluginsdk.TypedTable("Details", cols, cells))
+	return append(out,
 		chart("Utilisation", "%", "util_pct", v.GPUs, func(g GPU) bool { return g.Util != nil }),
 		chart("Temperature", "C", "temp_c", v.GPUs, func(g GPU) bool { return g.TempC != nil }))
-	return out
 }
 
-// Panel renders the dashboard panel: busiest GPU, hottest GPU and a utilisation graph.
-func Panel(v View, warn float64) []pluginsdk.Widget {
+// panelWidgets renders the dashboard panel; with no GPU it is empty.
+func panelWidgets(v View, warn float64) []pluginsdk.Widget {
+	out := notesWidget(v)
 	if len(v.GPUs) == 0 {
-		return append(notesWidget(v), pluginsdk.Text("GPU", emptyHint))
+		return out
 	}
 	var busy, hot *GPU
 	for i := range v.GPUs {
@@ -90,13 +109,15 @@ func Panel(v View, warn float64) []pluginsdk.Widget {
 			hot = g
 		}
 	}
-	out := notesWidget(v)
-	out = append(out, pluginsdk.Stat("GPUs", fmt.Sprint(len(v.GPUs)), ""))
+	out = append(out, pluginsdk.Stat("Cards", fmt.Sprint(len(v.GPUs)), ""))
 	if busy != nil {
-		out = append(out, pluginsdk.Stat("Busiest GPU "+busy.ID, fmt.Sprintf("%.0f", *busy.Util), "%"))
+		w := pluginsdk.Stat("Busiest", fmt.Sprintf("%.0f", *busy.Util), "%")
+		w.Stat.Hint = busy.ID
+		out = append(out, w)
 	}
 	if hot != nil {
-		w := pluginsdk.Stat("Hottest GPU "+hot.ID, fmt.Sprintf("%.0f", *hot.TempC), "C")
+		w := pluginsdk.Stat("Hottest", fmt.Sprintf("%.0f", *hot.TempC), "C")
+		w.Stat.Hint = hot.ID
 		tone := "ok"
 		if *hot.TempC >= warn {
 			tone = "warn"

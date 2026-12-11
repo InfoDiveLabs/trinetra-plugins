@@ -29,7 +29,7 @@ func TestManifestValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeManifest: %v", err)
 	}
-	if m.ID != "proxmox" || m.Publisher != "InfoDiveLabs" || m.HostAPI != "^1.0" {
+	if m.ID != "proxmox" || m.Publisher != "InfoDiveLabs" || m.HostAPI != "^1.5" {
 		t.Fatalf("manifest = %+v", m)
 	}
 	want := map[manifest.Permission]bool{manifest.PermNetOutbound: true, manifest.PermMetricsPublish: true, manifest.PermAlertsRaise: true}
@@ -290,8 +290,11 @@ func TestNotConfigured(t *testing.T) {
 	}
 	for _, slot := range []string{"cluster", "overview"} {
 		res, err := h.Render(slot, protocol.SlotContext{})
-		if err != nil || len(res.Widgets) != 1 || res.Widgets[0].Kind != protocol.WidgetText {
+		if err != nil || len(res.Widgets) != 0 {
 			t.Fatalf("%s: %v %+v", slot, err, res.Widgets)
+		}
+		if slot == "cluster" && res.State != "unconfigured" {
+			t.Fatalf("state = %q", res.State)
 		}
 	}
 }
@@ -334,9 +337,9 @@ func TestLargeClusterIsCapped(t *testing.T) {
 		t.Fatalf("truncation by design must not degrade: %+v", h.Status())
 	}
 	v := a.view()
-	page := clusterPage(v)
+	page, _ := pageWidgets(v)
 	for _, w := range page {
-		if w.Table != nil && (len(w.Table.Rows) > protocol.MaxTableRows || len(w.Table.Columns) > protocol.MaxTableColumns) {
+		if w.Table != nil && (len(w.Table.Cells) > protocol.MaxTableRows || len(w.Table.Cols) > protocol.MaxTableColumns) {
 			t.Fatalf("table %q has %d rows, %d columns", w.Title, len(w.Table.Rows), len(w.Table.Columns))
 		}
 	}

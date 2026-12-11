@@ -2,7 +2,7 @@
 
 GPU utilisation, memory, temperature and power for NVIDIA, AMD and Intel cards. It adds a dashboard panel, a GPUs section on the host overview, graphs, and an alert when a card runs hot. It only reads.
 
-Needs host API 1.1.
+Needs host API 1.5 (Trinetra 0.8.0-beta.3 or later).
 
 Permissions:
 
@@ -18,7 +18,7 @@ Permissions:
 | AMD (vendor `0x1002`) | `/sys/class/drm/card*/device/gpu_busy_percent`, `mem_info_vram_used`, `mem_info_vram_total`, and in `device/hwmon/hwmon*/` the files `temp1_input` (millidegrees) and `power1_average` or `power1_input` (microwatts). | utilisation, memory, temperature, power, when the driver exposes them. |
 | Intel (vendor `0x8086`) | `/sys/class/drm/card*/gt_cur_freq_mhz`. | clock frequency only. Utilisation is not available without perf, which the plugin does not use. |
 
-The `nvidia-smi` binary comes with the NVIDIA driver; the plugin does not ship it. If it is missing on a machine with an NVIDIA card, or it fails, times out or prints something unreadable, the plugin status turns `degraded` with the reason and AMD and Intel cards are still read. A machine with no GPU is not an error: the status is `ok` with "no GPU found".
+The `nvidia-smi` binary comes with the NVIDIA driver; the plugin does not ship it. If it is missing on a machine with an NVIDIA card, or it fails, times out or prints something unreadable, the plugin status turns `degraded` with the reason and AMD and Intel cards are still read. A machine with no GPU is not an error: the status is `ok` with "no GPU found", and the dashboard panel and host section show nothing.
 
 An NVIDIA card also appears in `/sys/class/drm`. Cards with vendor `0x10de` are skipped there so a card is never counted twice. Connector entries such as `card0-HDMI-A-1`, render nodes and other vendors are ignored.
 

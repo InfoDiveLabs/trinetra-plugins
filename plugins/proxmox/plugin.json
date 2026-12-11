@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "proxmox",
   "name": "Proxmox",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "Proxmox VE nodes, VMs, containers, storage and optional Backup Server status, with graphs and alerts for stopped guests, full storage and failed backups.",
-  "host_api": "^1.0",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["net.outbound", "metrics.publish", "alerts.raise"],
   "permission_reasons": {
     "net.outbound": "Calls the Proxmox VE and Proxmox Backup Server HTTPS APIs.",
@@ -99,7 +100,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Proxmox settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "cluster", "title": "Proxmox", "min_role": "viewer"},
+      {"slot": "nav.page", "id": "cluster", "title": "Proxmox", "min_role": "viewer", "icon": "server", "order": 40},
       {"slot": "dashboard.panel", "id": "overview", "title": "Proxmox overview", "min_role": "viewer"}
     ]
   }

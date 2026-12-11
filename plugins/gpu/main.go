@@ -65,10 +65,10 @@ func newApp(src Sources) *app {
 	a := &app{p: pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON}), src: src, rules: NewRules(), warn: defaultTempWarn}
 	a.p.OnConfig(a.apply)
 	a.p.HandleSlot("overview", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return Panel(a.snapshot(), a.currentWarn()), nil
+		return panelWidgets(a.snapshot(), a.currentWarn()), nil
 	})
 	a.p.HandleSlot("gpus", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return Section(a.snapshot()), nil
+		return sectionWidgets(a.snapshot(), a.currentWarn()), nil
 	})
 	return a
 }

@@ -31,7 +31,7 @@ func TestManifestValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeManifest: %v", err)
 	}
-	if m.ID != "gpu" || m.HostAPI != "^1.1" {
+	if m.ID != "gpu" || m.HostAPI != "^1.5" {
 		t.Fatalf("id=%q host_api=%q", m.ID, m.HostAPI)
 	}
 	want := map[manifest.Permission]bool{manifest.PermHWGPU: true, manifest.PermMetricsPublish: true, manifest.PermAlertsRaise: true}
@@ -162,7 +162,7 @@ func TestAgainstFakeHost(t *testing.T) {
 			tbl = w.Table
 		}
 	}
-	if tbl == nil || len(tbl.Rows) != 4 || len(tbl.Rows[0]) != len(tbl.Columns) {
+	if tbl == nil || len(tbl.Cells) != 4 || len(tbl.Cells[0]) != len(tbl.Cols) {
 		t.Fatalf("table = %+v", tbl)
 	}
 }
@@ -207,7 +207,7 @@ func TestNoGPUIsOK(t *testing.T) {
 	}
 	for _, slot := range []string{"overview", "gpus"} {
 		res, err := h.Render(slot, protocol.SlotContext{})
-		if err != nil || len(res.Widgets) != 1 || res.Widgets[0].Kind != protocol.WidgetText {
+		if err != nil || len(res.Widgets) != 0 {
 			t.Fatalf("%s render = %+v %v", slot, res, err)
 		}
 	}

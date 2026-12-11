@@ -134,11 +134,12 @@ func newApp() *app {
 	a := &app{p: pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON}), now: time.Now, timeout: defaultTimeout, eng: newEngine(), warned: map[string]bool{}}
 	a.p.OnConfig(a.apply)
 	a.p.HandleValidateConfig(validateConfig)
-	a.p.HandleSlot("cluster", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return clusterPage(a.view()), nil
+	a.p.HandleSlotState("cluster", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
+		ws, state := pageWidgets(a.view())
+		return ws, state, nil
 	})
 	a.p.HandleSlot("overview", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return overviewPanel(a.view()), nil
+		return panelWidgets(a.view()), nil
 	})
 	return a
 }
