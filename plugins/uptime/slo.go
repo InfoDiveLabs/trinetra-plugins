@@ -399,7 +399,7 @@ func Objectives(checks []Check, st map[string]SLOState) []pluginsdk.Widget {
 				good = pluginsdk.TextCell(fmt.Sprintf("%.3f%%", v.GoodPct))
 				left = pluginsdk.TextCell(fmt.Sprintf("%.1f%%", v.Remaining))
 			}
-			if v.HasBurn1h {
+			if v.HasBudget && v.HasBurn1h {
 				burn = pluginsdk.TextCell(fmt.Sprintf("%.2f", v.Burn1h))
 			}
 		} else {
@@ -411,7 +411,8 @@ func Objectives(checks []Check, st map[string]SLOState) []pluginsdk.Widget {
 	if len(cells) == 0 {
 		return nil
 	}
-	out := []pluginsdk.Widget{pluginsdk.TypedTable("Objectives", cols, cells)}
+	out := []pluginsdk.Widget{pluginsdk.TypedTable("Objectives", cols, cells),
+		pluginsdk.Compact(pluginsdk.Text("", "SLOs from uptime checks. For SLOs on system metrics, see SLOs."))}
 	if len(errLines) > 0 {
 		out = append(out, pluginsdk.Compact(pluginsdk.Text("Objective series errors", strings.Join(errLines, "\n"))))
 	}

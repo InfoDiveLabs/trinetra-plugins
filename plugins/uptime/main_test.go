@@ -189,8 +189,8 @@ func TestOverviewCapsSeriesAndEmptyPanel(t *testing.T) {
 	if n := len(ov[0].Timeseries.Series); n != protocol.MaxSeriesPerChart {
 		t.Fatalf("series = %d, want %d", n, protocol.MaxSeriesPerChart)
 	}
-	if ov[1].Stat.Value != "0" || ov[1].Stat.Tone != "ok" {
-		t.Fatalf("stat = %+v", ov[1].Stat)
+	if len(ov) != 1 {
+		t.Fatalf("a zero-cert stat must be dropped: %+v", ov[1:])
 	}
 }
 

@@ -491,3 +491,22 @@ func TestSLOSeriesReadErrorDegradesWithoutAlerts(t *testing.T) {
 		t.Fatalf("alerts = %+v resolved = %+v", h.Alerts(), h.Resolved())
 	}
 }
+
+func TestObjectiveBurnHiddenWithoutData(t *testing.T) {
+	c := Check{Name: "web", SLO: 99.9, SLOWindow: 24 * time.Hour}
+	st := SLOState{Checked: true, Verdict: SLOVerdict{HasBurn1h: true, Burn1h: 1000}}
+	ws := Objectives([]Check{c}, map[string]SLOState{"web": st})
+	row := ws[0].Table.Cells[0]
+	if !row[5].Empty || row[6].Text != "no data" {
+		t.Fatalf("burn = %+v state = %+v", row[5], row[6])
+	}
+}
+
+func TestObjectivesPointToSLOPlugin(t *testing.T) {
+	c := Check{Name: "web", SLO: 99.9, SLOWindow: 24 * time.Hour}
+	ws := Objectives([]Check{c}, map[string]SLOState{})
+	last := ws[len(ws)-1]
+	if last.Text == nil || !strings.Contains(last.Text.Text, "SLOs from uptime checks") || !strings.Contains(last.Text.Text, "see SLOs") {
+		t.Fatalf("last = %+v", last)
+	}
+}

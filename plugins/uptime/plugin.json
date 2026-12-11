@@ -81,7 +81,7 @@
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Uptime settings", "min_role": "admin"},
       {"slot": "alert.rules", "id": "rules", "title": "Uptime alert rules", "min_role": "admin"},
-      {"slot": "nav.page", "id": "checks", "title": "Uptime", "min_role": "viewer", "section": "monitor", "icon": "globe", "order": 50},
+      {"slot": "nav.page", "id": "checks", "title": "Uptime", "min_role": "viewer", "section": "monitor", "icon": "globe", "order": 20},
       {"slot": "dashboard.panel", "id": "overview", "title": "Uptime overview", "min_role": "viewer"},
       {"slot": "dashboard.stat", "id": "down", "title": "Checks down", "min_role": "viewer", "order": 10}
     ]

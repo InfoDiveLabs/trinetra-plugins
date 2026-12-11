@@ -54,7 +54,7 @@ func TestChecksPage(t *testing.T) {
 	if got := strings.Join(labels, ","); got != "Check,Type,State,Latency,Days left,Target,Reason,Last check" {
 		t.Fatalf("cols = %s", got)
 	}
-	if tb.Cols[0].Priority != "title" || tb.Cols[3].Align != "end" || !tb.Cols[3].Mono || tb.Cols[4].Align != "end" || !tb.Cols[5].Wrap || tb.Cols[5].Priority != "low" || !tb.Cols[6].Wrap || tb.Cols[6].Priority != "low" || tb.Cols[7].Align != "end" {
+	if tb.Cols[0].Priority != "title" || tb.Cols[3].Align != "end" || !tb.Cols[3].Mono || tb.Cols[4].Align != "end" || !tb.Cols[5].Wrap || tb.Cols[5].Priority != "low" || !tb.Cols[6].Wrap || tb.Cols[6].Priority != "" || tb.Cols[7].Align != "end" {
 		t.Fatalf("cols = %+v", tb.Cols)
 	}
 	state3 := func(row int) protocol.Cell { return tb.Cells[row][2] }
@@ -97,7 +97,7 @@ func TestChecksPageReasonAndLastCheck(t *testing.T) {
 func TestChecksPageObjectivesAfterChart(t *testing.T) {
 	cs := []Check{{Name: "web", Kind: KindHTTP, Target: "https://a.test", SLO: 99.9, SLOWindow: 24 * time.Hour}, {Name: "plain", Kind: KindTCP}}
 	ws, _ := ChecksPage(cs, nil, nil, map[string]SLOState{}, time.Now())
-	if len(ws) != 3 || ws[1].Kind != protocol.WidgetTimeseries || ws[2].Title != "Objectives" {
+	if len(ws) != 4 || ws[1].Kind != protocol.WidgetTimeseries || ws[2].Title != "Objectives" {
 		t.Fatalf("page = %+v", ws)
 	}
 	ws, _ = ChecksPage(cs[1:], nil, nil, nil, time.Now())
@@ -157,7 +157,7 @@ func TestPageWidgetCountIsBounded(t *testing.T) {
 	if len(ws) > protocol.MaxWidgetsPerSlot {
 		t.Fatalf("%d widgets, cap %d", len(ws), protocol.MaxWidgetsPerSlot)
 	}
-	if want := 5 + (maxLocationNodes+protocol.MaxTableColumns-2)/(protocol.MaxTableColumns-1); len(ws) != want {
+	if want := 6 + (maxLocationNodes+protocol.MaxTableColumns-2)/(protocol.MaxTableColumns-1); len(ws) != want {
 		t.Fatalf("%d widgets, want %d", len(ws), want)
 	}
 }
@@ -234,5 +234,29 @@ func TestSingularHints(t *testing.T) {
 	}
 	if h := statWidget(0, 4)[0].Stat.Hint; h != "of 4 checks" {
 		t.Errorf("hint = %q", h)
+	}
+}
+
+func TestPanelDropsStatWithoutExpiringCerts(t *testing.T) {
+	cs := []Check{{Name: "web", Kind: KindHTTP}, {Name: "cert", Kind: KindTLS}}
+	ws := panelWidgets(cs, map[string]Result{"cert": {HasCert: true, CertDays: 90}})
+	if len(ws) != 1 || ws[0].Kind != protocol.WidgetTimeseries {
+		t.Fatalf("widgets = %+v", ws)
+	}
+}
+
+func TestChecksPageFailureReasonShownOnCards(t *testing.T) {
+	ws, _ := ChecksPage([]Check{{Name: "a"}}, nil, nil, nil, time.Now())
+	for _, c := range ws[0].Table.Cols {
+		switch c.Label {
+		case "Reason":
+			if c.Priority == "low" {
+				t.Errorf("Reason must stay visible on cards")
+			}
+		case "Type", "Days left":
+			if c.Priority != "low" {
+				t.Errorf("%s should be low priority", c.Label)
+			}
+		}
 	}
 }

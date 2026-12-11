@@ -282,7 +282,7 @@ func (a *app) publish(c Check, m map[string]float64) {
 	a.warnedReject = a.warnedReject || rejected
 	a.mu.Unlock()
 	if first {
-		a.p.Logf("warn", "host rejected series %s", strings.Join(resp.Rejected, ", "))
+		a.p.Logf("error", "host rejected series %s", strings.Join(resp.Rejected, ", "))
 	}
 	if changed {
 		a.reportStatus()

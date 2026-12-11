@@ -133,12 +133,12 @@ func ChecksPage(checks []Check, res map[string]Result, n *Notes, slo map[string]
 	}
 	cols := []pluginsdk.Column{
 		{Label: "Check", Priority: "title"},
-		{Label: "Type"},
+		{Label: "Type", Priority: "low"},
 		{Label: "State"},
 		{Label: "Latency", Align: "end", Mono: true},
-		{Label: "Days left", Align: "end"},
+		{Label: "Days left", Align: "end", Priority: "low"},
 		{Label: "Target", Wrap: true, Priority: "low"},
-		{Label: "Reason", Wrap: true, Priority: "low"},
+		{Label: "Reason", Wrap: true},
 		{Label: "Last check", Align: "end"},
 	}
 	cells := make([][]pluginsdk.Cell, 0, len(checks))
@@ -181,7 +181,7 @@ func downCount(checks []Check, res map[string]Result) int {
 	return down
 }
 
-// panelWidgets renders the dashboard panel: the latency chart and the expiring-certs stat in one card; no checks, no widgets.
+// panelWidgets renders the dashboard panel: the latency chart, plus the expiring-certs stat when any cert is near expiry; no checks, no widgets.
 func panelWidgets(checks []Check, res map[string]Result) []pluginsdk.Widget {
 	if len(checks) == 0 {
 		return nil
@@ -206,7 +206,9 @@ func panelWidgets(checks []Check, res map[string]Result) []pluginsdk.Widget {
 	if series := latencySeries(checks); len(series) > 0 {
 		ws = append(ws, pluginsdk.Bare(pluginsdk.Timeseries("", "ms", series...)))
 	}
-	ws = append(ws, pluginsdk.Bare(pluginsdk.StatTone(stat, tone)))
+	if n > 0 {
+		ws = append(ws, pluginsdk.Bare(pluginsdk.StatTone(stat, tone)))
+	}
 	return pluginsdk.Grouped("uptime", ws...)
 }
 
