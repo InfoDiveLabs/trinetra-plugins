@@ -189,9 +189,9 @@ func Overview(rows []Row, warn float64, snapErr string) []pluginsdk.Widget {
 		case failed:
 			out = append(out, fail)
 		case steady:
-			out = append(out, pluginsdk.Compact(pluginsdk.Text("Next to fill", "No resource is filling up.")))
+			out = append(out, pluginsdk.Compact(pluginsdk.Text("", "No resource is filling up.")))
 		default:
-			out = append(out, pluginsdk.Compact(pluginsdk.Text("Next to fill", emptyHint)))
+			out = append(out, pluginsdk.Compact(pluginsdk.Text("", emptyHint)))
 		}
 		if snapErr != "" {
 			out = append(out, snapshotFailure(snapErr))

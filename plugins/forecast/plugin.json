@@ -41,8 +41,8 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Forecast settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "capacity", "title": "Capacity", "min_role": "viewer", "icon": "trending-up", "order": 30},
-      {"slot": "dashboard.panel", "id": "overview", "title": "Capacity forecast", "min_role": "viewer"}
+      {"slot": "nav.page", "id": "capacity", "title": "Capacity", "min_role": "viewer", "icon": "trending-up", "section": "monitor", "order": 45},
+      {"slot": "dashboard.panel", "id": "overview", "title": "Next to fill", "min_role": "viewer"}
     ]
   }
 }

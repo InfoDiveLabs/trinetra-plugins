@@ -166,3 +166,15 @@ func TestOneHourIsSingular(t *testing.T) {
 		t.Errorf("stat = %+v", ws[0].Stat)
 	}
 }
+
+func TestPanelPlaceholdersCarryNoEyebrow(t *testing.T) {
+	few := Row{Resource: Resource{Label: "Data", Name: "data"}, F: Forecast{State: stateTooFew, Now: 50}}
+	steady := Row{Resource: Resource{Label: "Data", Name: "data"}, F: Forecast{State: stateSteady}}
+	for _, rows := range [][]Row{{few}, {steady}} {
+		for _, w := range Overview(rows, 14, "") {
+			if w.Title != "" {
+				t.Errorf("placeholder titled %q repeats the panel title", w.Title)
+			}
+		}
+	}
+}
