@@ -98,16 +98,18 @@ func TestMetricsContentType(t *testing.T) {
 	}
 }
 
+var testTok = fakeToken("czNjcg==") + fakeToken("ZXQtYTFiMmMzZDQ=")
+
 func TestMetricsRequiresBearerWhenSet(t *testing.T) {
 	e, _ := newTestExporter(t, &fakeSource{view: testView()})
-	e.apply(settings{listen: "127.0.0.1:0", token: "s3cret"})
+	e.apply(settings{listen: "127.0.0.1:0", token: testTok})
 	url := "http://" + e.addr() + "/metrics"
-	for _, auth := range []string{"", "Bearer wrong", "Bearer s3cre", "Basic s3cret", "s3cret"} {
+	for _, auth := range []string{"", "Bearer wrong", "Bearer " + testTok[:len(testTok)-1], "Basic " + testTok, testTok} {
 		if code, _ := get(t, url, auth); code != http.StatusUnauthorized {
 			t.Errorf("auth %q: status %d, want 401", auth, code)
 		}
 	}
-	if code, _ := get(t, url, "Bearer s3cret"); code != 200 {
+	if code, _ := get(t, url, "Bearer "+testTok); code != 200 {
 		t.Errorf("valid token: status %d, want 200", code)
 	}
 }
@@ -176,15 +178,15 @@ func TestListenerRestartsOnConfigChange(t *testing.T) {
 	if code, _ := get(t, "http://"+first+"/metrics", ""); code != 200 {
 		t.Fatalf("first listener status %d", code)
 	}
-	e.apply(settings{listen: first, token: "t"})
+	e.apply(settings{listen: first, token: testTok})
 	if e.addr() != first {
 		t.Fatalf("listener moved on a token-only change: %s -> %s", first, e.addr())
 	}
-	e.apply(settings{listen: second, token: "t"})
+	e.apply(settings{listen: second, token: testTok})
 	if e.addr() != second {
 		t.Fatalf("addr = %s, want %s", e.addr(), second)
 	}
-	if code, _ := get(t, "http://"+second+"/metrics", "Bearer t"); code != 200 {
+	if code, _ := get(t, "http://"+second+"/metrics", "Bearer "+testTok); code != 200 {
 		t.Fatalf("second listener status %d", code)
 	}
 	if conn, err := net.DialTimeout("tcp", first, time.Second); err == nil {

@@ -50,7 +50,7 @@ func TestManifestValid(t *testing.T) {
 		}
 	}
 	if errs := manifest.ValidateValues(m.ConfigSchema, map[string]json.RawMessage{
-		"url": raw(`"https://pve.lan:8006"`), "token_id": raw(`"root@pam!trinetra"`), "token_secret": raw(`"x"`),
+		"url": raw(`"https://pve.lan:8006"`), "token_id": raw(`"` + pveTokID + `"`), "token_secret": raw(`"` + tokSecret + `"`),
 		"verify_tls": raw(`false`), "interval": raw(`"30s"`), "watch": raw(`["100"]`), "backup_max_age": raw(`"26h"`),
 	}); len(errs) != 0 {
 		t.Fatalf("sample config invalid: %v", errs)

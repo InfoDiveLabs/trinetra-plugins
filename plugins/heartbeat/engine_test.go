@@ -12,7 +12,7 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
 )
 
-const testSecret = "0123456789abcdef-secret"
+var testSecret = fakeToken("MDEyMw==") + fakeToken("NDU2Nzg5YWJjZGVmLXNlY3JldA==")
 
 type fakeSink struct {
 	mu       sync.Mutex
@@ -227,7 +227,7 @@ func TestDurationFromStart(t *testing.T) {
 func TestUnknownToken(t *testing.T) {
 	clk := &clock{time.Now()}
 	e, _ := newTestEngine(t, "", clk, "a every=1h")
-	for _, tok := range []string{"", "nope", Token(testSecret, "b"), Token("other-secret-other-1", "a"), Token(testSecret, "a")[:23]} {
+	for _, tok := range []string{"", "nope", Token(testSecret, "b"), Token(testSecret+"-other", "a"), Token(testSecret, "a")[:23]} {
 		if e.Ping(tok, PingSuccess, 0, "") {
 			t.Errorf("token %q accepted", tok)
 		}

@@ -24,6 +24,8 @@ type rpcReply struct {
 	} `json:"error"`
 }
 
+var testTok = fakeToken("dG9rLQ==") + fakeToken("YTFiMmMzZDRlNWY2")
+
 type client struct {
 	t     *testing.T
 	url   string
@@ -102,16 +104,16 @@ func (s *stub) Series(m string, from, to int64, res int) ([]protocol.SeriesPoint
 func newTestServer(t *testing.T, s *stub) *client {
 	t.Helper()
 	srv := newServer(s, func(string, string) {})
-	srv.cur = settings{token: "tok"}
+	srv.cur = settings{token: testTok}
 	ts := httptest.NewServer(srv.handler())
 	t.Cleanup(ts.Close)
-	return &client{t: t, url: ts.URL + "/mcp", token: "tok"}
+	return &client{t: t, url: ts.URL + "/mcp", token: testTok}
 }
 
 func TestAuthFailures(t *testing.T) {
 	c := newTestServer(t, &stub{})
 	body := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
-	for name, tok := range map[string]string{"missing": "", "wrong": "nope", "prefix": "to", "longer": "tokk"} {
+	for name, tok := range map[string]string{"missing": "", "wrong": "nope", "prefix": testTok[:2], "longer": testTok + "k"} {
 		cc := *c
 		cc.token = tok
 		code, _ := cc.post(body, nil)
@@ -169,10 +171,10 @@ func TestOriginValidation(t *testing.T) {
 
 func TestAllowedOriginsSetting(t *testing.T) {
 	srv := newServer(&stub{}, func(string, string) {})
-	srv.cur = settings{token: "tok", origins: splitList("https://app.example.com/, https://b.example")}
+	srv.cur = settings{token: testTok, origins: splitList("https://app.example.com/, https://b.example")}
 	ts := httptest.NewServer(srv.handler())
 	t.Cleanup(ts.Close)
-	c := &client{t: t, url: ts.URL + "/mcp", token: "tok"}
+	c := &client{t: t, url: ts.URL + "/mcp", token: testTok}
 	if code, _ := c.post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Origin": "https://app.example.com"}); code != 200 {
 		t.Errorf("allowed origin: %d", code)
 	}
@@ -182,7 +184,7 @@ func TestMethodNotAllowed(t *testing.T) {
 	c := newTestServer(t, &stub{})
 	for _, m := range []string{http.MethodGet, http.MethodDelete, http.MethodPut} {
 		req, _ := http.NewRequest(m, c.url, nil)
-		req.Header.Set("Authorization", "Bearer tok")
+		req.Header.Set("Authorization", "Bearer "+testTok)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -291,7 +293,7 @@ func TestVersionNegotiation(t *testing.T) {
 func TestNoSessionHeader(t *testing.T) {
 	c := newTestServer(t, &stub{})
 	req, _ := http.NewRequest(http.MethodPost, c.url, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`))
-	req.Header.Set("Authorization", "Bearer tok")
+	req.Header.Set("Authorization", "Bearer "+testTok)
 	req.Header.Set("Mcp-Session-Id", "client-made-up")
 	resp, _ := http.DefaultClient.Do(req)
 	resp.Body.Close()
