@@ -34,7 +34,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "SLO settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "objectives", "title": "SLOs", "min_role": "viewer", "section": "monitor", "icon": "target", "order": 35}
+      {"slot": "nav.page", "id": "objectives", "title": "SLOs", "min_role": "viewer", "section": "monitor", "icon": "target", "order": 30}
     ]
   }
 }
