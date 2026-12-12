@@ -492,12 +492,30 @@ func TestSLOSeriesReadErrorDegradesWithoutAlerts(t *testing.T) {
 	}
 }
 
-func TestObjectiveBurnHiddenWithoutData(t *testing.T) {
+func TestObjectiveTableAgreesWithFastBurnAlert(t *testing.T) {
+	e := newSLOEnv(t, "tcp a.test:1 name=web slo=99.9 slo_window=7d")
+	e.a.slo.entries["web"] = &sloEntry{long: []pluginsdk.SeriesPoint{}, longAt: t0}
+	e.set("web", true)
+	e.a.evaluateSLO()
+	if alertCount(e.h, "check.web.slo_fast_burn", "critical") != 1 {
+		t.Fatalf("alerts = %+v", e.h.Alerts())
+	}
+	cs, _ := e.a.store.Snapshot()
+	row := Objectives(cs, e.a.sloSnapshot())[0].Table.Cells[0]
+	if row[5].Empty || row[6].Text != "fast burn" {
+		t.Fatalf("burn = %+v state = %+v", row[5], row[6])
+	}
+}
+
+func TestObjectiveNoDataOnlyWithoutSamples(t *testing.T) {
 	c := Check{Name: "web", SLO: 99.9, SLOWindow: 24 * time.Hour}
-	st := SLOState{Checked: true, Verdict: SLOVerdict{HasBurn1h: true, Burn1h: 1000}}
-	ws := Objectives([]Check{c}, map[string]SLOState{"web": st})
-	row := ws[0].Table.Cells[0]
+	row := Objectives([]Check{c}, map[string]SLOState{"web": {Checked: true}})[0].Table.Cells[0]
 	if !row[5].Empty || row[6].Text != "no data" {
+		t.Fatalf("burn = %+v state = %+v", row[5], row[6])
+	}
+	st := SLOState{Checked: true, Verdict: SLOVerdict{HasBurn1h: true, Burn1h: 0.5}}
+	row = Objectives([]Check{c}, map[string]SLOState{"web": st})[0].Table.Cells[0]
+	if row[5].Empty || row[6].Text == "no data" {
 		t.Fatalf("burn = %+v state = %+v", row[5], row[6])
 	}
 }

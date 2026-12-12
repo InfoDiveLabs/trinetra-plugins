@@ -351,12 +351,14 @@ func stateText(s SLOState) string {
 		return "error"
 	case !s.Checked:
 		return "waiting for first run"
-	case !s.Verdict.HasBudget:
-		return "no data"
 	case s.Fast:
 		return "fast burn"
 	case s.Slow:
 		return "slow burn"
+	case !s.Verdict.HasBudget && !s.Verdict.HasBurn1h && !s.Verdict.HasBurn6h:
+		return "no data"
+	case !s.Verdict.HasBudget:
+		return "collecting"
 	case s.Verdict.Remaining < 0:
 		return "budget spent"
 	}
@@ -399,7 +401,7 @@ func Objectives(checks []Check, st map[string]SLOState) []pluginsdk.Widget {
 				good = pluginsdk.TextCell(fmt.Sprintf("%.3f%%", v.GoodPct))
 				left = pluginsdk.TextCell(fmt.Sprintf("%.1f%%", v.Remaining))
 			}
-			if v.HasBudget && v.HasBurn1h {
+			if v.HasBurn1h {
 				burn = pluginsdk.TextCell(fmt.Sprintf("%.2f", v.Burn1h))
 			}
 		} else {
