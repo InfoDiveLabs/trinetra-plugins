@@ -65,10 +65,10 @@ func newApp(src Sources) *app {
 	a := &app{p: pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON}), src: src, rules: NewRules(), warn: defaultTempWarn}
 	a.p.OnConfig(a.apply)
 	a.p.HandleSlot("overview", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return Panel(a.snapshot(), a.currentWarn()), nil
+		return panelWidgets(a.snapshot(), a.currentWarn()), nil
 	})
 	a.p.HandleSlot("gpus", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return Section(a.snapshot()), nil
+		return sectionWidgets(a.snapshot(), a.currentWarn()), nil
 	})
 	return a
 }
@@ -128,7 +128,7 @@ func (a *app) pollOnce(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	v := View{GPUs: r.GPUs, Total: r.Total, Notes: r.Errs}
+	v := View{GPUs: r.GPUs, Total: r.Total, Errs: r.Errs}
 	if r.Total > len(r.GPUs) {
 		v.Notes = append(v.Notes, fmt.Sprintf("%d GPUs found, only the first %d are tracked.", r.Total, len(r.GPUs)))
 	}
@@ -168,7 +168,7 @@ func (a *app) publish(gpus []GPU) {
 		a.warnedRej = true
 		a.mu.Unlock()
 		if first {
-			a.p.Logf("warn", "host rejected series %s", strings.Join(resp.Rejected, ", "))
+			a.p.Logf("error", "host rejected series %s", strings.Join(resp.Rejected, ", "))
 		}
 	}
 }

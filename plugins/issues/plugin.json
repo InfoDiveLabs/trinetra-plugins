@@ -2,15 +2,15 @@
   "schema": 1,
   "id": "issues",
   "name": "Issue drafts",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "InfoDiveLabs",
-  "description": "Open a pre-filled GitHub issue for a recorded Trinetra error or an alert. Trinetra bug reports are redacted.",
-  "host_api": "^1.4",
-  "min_trinetra": "0.8.0-beta.2",
+  "description": "Draft a pre-filled GitHub issue from a row on the Errors page, or from an alert. Trinetra bug reports are redacted.",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["errors.read", "alerts.read"],
   "permission_reasons": {
-    "errors.read": "Lists recorded errors and reads one error's stack to fill an issue draft.",
-    "alerts.read": "Lists active and recent alerts to fill an issue draft for your own repository."
+    "errors.read": "Reads the stack and details of the one error you pick to fill an issue draft.",
+    "alerts.read": "Reads the one alert you pick, from the active and recent alerts, to fill an issue draft for your own repository."
   },
   "license": "Apache-2.0",
   "homepage": "https://github.com/InfoDiveLabs/trinetra-plugins/tree/main/plugins/issues",
@@ -41,8 +41,13 @@
   },
   "contributes": {
     "slots": [
-      {"slot": "nav.page", "id": "issues", "title": "Issue drafts", "min_role": "admin"},
-      {"slot": "settings.form", "id": "settings", "title": "Issue drafts", "min_role": "admin"}
+      {"slot": "error.action", "id": "draft", "title": "Draft bug report", "min_role": "admin", "order": 10},
+      {"slot": "alert.action", "id": "open-issue", "title": "Draft issue", "min_role": "admin", "order": 50},
+      {"slot": "settings.form", "id": "settings", "title": "Issues", "min_role": "admin"}
+    ],
+    "actions": [
+      {"id": "draft", "label": "Draft bug report", "min_role": "admin", "mutating": false},
+      {"id": "open-issue", "label": "Draft issue", "min_role": "admin", "mutating": false}
     ]
   }
 }

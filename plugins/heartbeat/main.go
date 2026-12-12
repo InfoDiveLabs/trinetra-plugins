@@ -33,11 +33,12 @@ type app struct {
 	eng *Engine
 	srv *listener
 
-	mu        sync.Mutex
-	publicURL string
-	listen    string
-	lineErrs  []string
-	problem   string
+	mu         sync.Mutex
+	publicURL  string
+	listen     string
+	lineErrs   []string
+	problem    string
+	configured bool
 }
 
 func stateDir(getenv func(string) string) string {
@@ -59,11 +60,12 @@ func newApp(dataDir string, now func() time.Time) *app {
 	a.srv = &listener{handler: NewHandler(a.eng), report: func(state, msg string) { _ = p.ReportStatus(state, msg) }}
 	p.HandleValidateConfig(validateConfig)
 	p.OnConfig(a.apply)
-	p.HandleSlot("checks", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
+	p.HandleSlotState("checks", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
 		a.mu.Lock()
-		base := baseURL(a.publicURL, a.listen)
+		base, configured := baseURL(a.publicURL, a.listen), a.configured
 		a.mu.Unlock()
-		return ChecksPage(a.eng.Rows(), base), nil
+		ws, state := pageWidgets(a.eng.Rows(), base, configured, req.Context.Params["check"])
+		return ws, state, nil
 	})
 	return a
 }
@@ -144,6 +146,7 @@ func (a *app) apply(cfg pluginsdk.Config) {
 	listen, secret := cfg.String("listen"), cfg.String("token_secret")
 	a.mu.Lock()
 	a.publicURL, a.listen, a.lineErrs, a.problem = cfg.String("public_url"), listen, errs, ""
+	a.configured = len(secret) >= minSecretLen
 	a.mu.Unlock()
 
 	a.eng.Apply(checks, secret)

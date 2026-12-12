@@ -96,6 +96,8 @@ jobs:
           cache: false
       - name: Scripts parse
         run: for f in scripts/*.sh scripts/test/*.sh; do bash -n "$f"; done
+      - name: No secret-shaped literals
+        run: bash scripts/check-no-secret-literals.sh
       - name: Script tests
         run: bash scripts/test/run.sh
       - name: revoked.json is a JSON array

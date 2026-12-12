@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
 //go:embed plugin.json
@@ -50,7 +51,7 @@ func newApp() *app {
 	}
 	a.p.OnConfig(a.apply)
 	a.p.HandleValidateConfig(validateConfig)
-	a.p.HandleSlot("assets", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
+	a.p.HandleSlotState("assets", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
 		nodes, err := a.p.FleetNodes()
 		note := ""
 		if err != nil {
@@ -58,9 +59,13 @@ func newApp() *app {
 			nodes = nil
 		}
 		a.mu.Lock()
-		items, warn := append([]Item(nil), a.items...), a.warn
+		items, warn, problems := append([]Item(nil), a.items...), a.warn, append([]string(nil), a.errs...)
 		a.mu.Unlock()
-		return Page(items, nodes, note, a.now(), warn), nil
+		ws, state := Page(items, nodes, note, problems, a.now(), warn)
+		return ws, state, nil
+	})
+	a.p.HandleRows("cost", func(ctx context.Context, req pluginsdk.RowsRequest) (map[string]protocol.Cell, error) {
+		return costCells(a.itemsCopy(), req.Rows), nil
 	})
 	return a
 }
@@ -174,11 +179,11 @@ func dueAlerts(items []Item, now time.Time, warn int) map[string]due {
 		var title string
 		switch {
 		case days < 0:
-			title = fmt.Sprintf("%s renewal is overdue by %d days", it.Name, -days)
+			title = fmt.Sprintf("%s renewal is overdue by %d %s", it.Name, -days, dayWord(-days))
 		case days == 0:
 			title = it.Name + " renews today"
 		default:
-			title = fmt.Sprintf("%s renews in %d days", it.Name, days)
+			title = fmt.Sprintf("%s renews in %d %s", it.Name, days, dayWord(days))
 		}
 		body := "Renewal date " + it.Renews.Format("2006-01-02")
 		if it.Provider != "" {
@@ -246,4 +251,11 @@ func main() {
 	if err := newApp().run(ctx); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func dayWord(n int) string {
+	if n == 1 {
+		return "day"
+	}
+	return "days"
 }

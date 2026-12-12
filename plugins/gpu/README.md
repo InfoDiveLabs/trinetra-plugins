@@ -2,7 +2,7 @@
 
 GPU utilisation, memory, temperature and power for NVIDIA, AMD and Intel cards. It adds a dashboard panel, a GPUs section on the host overview, graphs, and an alert when a card runs hot. It only reads.
 
-Needs host API 1.1.
+Needs host API 1.5 (Trinetra 0.8.0-beta.3 or later).
 
 Permissions:
 
@@ -18,7 +18,7 @@ Permissions:
 | AMD (vendor `0x1002`) | `/sys/class/drm/card*/device/gpu_busy_percent`, `mem_info_vram_used`, `mem_info_vram_total`, and in `device/hwmon/hwmon*/` the files `temp1_input` (millidegrees) and `power1_average` or `power1_input` (microwatts). | utilisation, memory, temperature, power, when the driver exposes them. |
 | Intel (vendor `0x8086`) | `/sys/class/drm/card*/gt_cur_freq_mhz`. | clock frequency only. Utilisation is not available without perf, which the plugin does not use. |
 
-The `nvidia-smi` binary comes with the NVIDIA driver; the plugin does not ship it. If it is missing on a machine with an NVIDIA card, or it fails, times out or prints something unreadable, the plugin status turns `degraded` with the reason and AMD and Intel cards are still read. A machine with no GPU is not an error: the status is `ok` with "no GPU found".
+The `nvidia-smi` binary comes with the NVIDIA driver; the plugin does not ship it. If it is missing on a machine with an NVIDIA card, or it fails, times out or prints something unreadable, the plugin status turns `degraded` with the reason and AMD and Intel cards are still read. A machine with no GPU is not an error: the status is `ok` with "no GPU found", and the dashboard panel and host section show nothing.
 
 An NVIDIA card also appears in `/sys/class/drm`. Cards with vendor `0x10de` are skipped there so a card is never counted twice. Connector entries such as `card0-HDMI-A-1`, render nodes and other vendors are ignored.
 
@@ -35,11 +35,11 @@ At most 16 GPUs are tracked, each with at most 5 series, so the plugin stays und
 
 The index is the `nvidia-smi` index for NVIDIA cards (`0`, `1`), and the kernel card number with a vendor prefix for the others (`amd0`, `intel0`, from `card0`). It stays stable as long as the kernel numbers the cards the same way.
 
-- `gpu.<idx>.util_pct`: NVIDIA and AMD.
-- `gpu.<idx>.mem_pct`: used memory in percent, when the total is known.
-- `gpu.<idx>.temp_c`
-- `gpu.<idx>.power_w`
-- `gpu.<idx>.freq_mhz`: Intel only.
+- `plugin.gpu.<idx>.util_pct`: NVIDIA and AMD.
+- `plugin.gpu.<idx>.mem_pct`: used memory in percent, when the total is known.
+- `plugin.gpu.<idx>.temp_c`
+- `plugin.gpu.<idx>.power_w`
+- `plugin.gpu.<idx>.freq_mhz`: Intel only.
 
 A value a card does not report is not published.
 

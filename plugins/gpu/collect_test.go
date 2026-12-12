@@ -30,7 +30,7 @@ func TestParseNvidiaOneGPU(t *testing.T) {
 	if g.ID != "0" || g.Vendor != "nvidia" || g.Name != "NVIDIA GeForce RTX 3090" {
 		t.Fatalf("gpu = %+v", g)
 	}
-	want := map[string]float64{"gpu.0.util_pct": 23, "gpu.0.mem_pct": 1024.0 / 24576 * 100, "gpu.0.temp_c": 41, "gpu.0.power_w": 105.43}
+	want := map[string]float64{"0.util_pct": 23, "0.mem_pct": 1024.0 / 24576 * 100, "0.temp_c": 41, "0.power_w": 105.43}
 	got := g.Series()
 	if len(got) != len(want) {
 		t.Fatalf("series = %v", got)
@@ -48,10 +48,10 @@ func TestParseNvidiaNotAvailableValues(t *testing.T) {
 		t.Fatalf("gpus=%v err=%v", gs, err)
 	}
 	s1 := gs[1].Series()
-	if _, ok := s1["gpu.1.power_w"]; ok || len(s1) != 3 {
+	if _, ok := s1["1.power_w"]; ok || len(s1) != 3 {
 		t.Errorf("gpu 1 series = %v, want no power_w", s1)
 	}
-	if v, ok := s1["gpu.1.util_pct"]; !ok || v != 0 {
+	if v, ok := s1["1.util_pct"]; !ok || v != 0 {
 		t.Errorf("util 0 must be kept: %v", s1)
 	}
 	if s2 := gs[2].Series(); len(s2) != 0 {
@@ -107,7 +107,7 @@ func TestScanDRMAMD(t *testing.T) {
 		t.Fatalf("gpu = %+v", g)
 	}
 	s := g.Series()
-	want := map[string]float64{"gpu.amd0.util_pct": 37, "gpu.amd0.mem_pct": 25, "gpu.amd0.temp_c": 64, "gpu.amd0.power_w": 52}
+	want := map[string]float64{"amd0.util_pct": 37, "amd0.mem_pct": 25, "amd0.temp_c": 64, "amd0.power_w": 52}
 	if len(s) != len(want) {
 		t.Fatalf("series = %v", s)
 	}
@@ -147,7 +147,7 @@ func TestScanDRMIntelAndNvidia(t *testing.T) {
 	}
 	g := gs[0]
 	s := g.Series()
-	if g.ID != "intel0" || g.Vendor != "intel" || len(s) != 1 || s["gpu.intel0.freq_mhz"] != 350 {
+	if g.ID != "intel0" || g.Vendor != "intel" || len(s) != 1 || s["intel0.freq_mhz"] != 350 {
 		t.Fatalf("gpu=%+v series=%v", g, s)
 	}
 }

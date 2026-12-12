@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "gpu",
   "name": "GPU",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "GPU utilisation, memory, temperature and power for NVIDIA, AMD and Intel cards, with graphs and an overheating alert.",
-  "host_api": "^1.1",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["hw.gpu", "metrics.publish", "alerts.raise"],
   "permission_reasons": {
     "hw.gpu": "Reads GPU devices and vendor tools (nvidia-smi, rocm-smi, /dev/dri) to get utilisation, memory, temperature and power.",

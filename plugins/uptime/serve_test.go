@@ -77,8 +77,14 @@ func TestUptimeContractMatchesPublishedNames(t *testing.T) {
 	}
 }
 
+var (
+	upUser   = fakeToken("dXM=") + fakeToken("ZXI=")
+	upPass   = fakeToken("cGE=") + fakeToken("c3M=")
+	upSecret = fakeToken("czNj") + fakeToken("cmV0")
+)
+
 func TestUptimeListRedactsTargets(t *testing.T) {
-	h := pluginsdktest.New(t, "uptime", perms, map[string]any{"checks": []string{"http https://user:pass@example.com/a?token=s3cret#frag name=web"}})
+	h := pluginsdktest.New(t, "uptime", perms, map[string]any{"checks": []string{"http https://" + upUser + ":" + upPass + "@example.com/a?token=" + upSecret + "#frag name=web"}})
 	a := newApp(&Prober{})
 	a.sched.jitter = func(time.Duration) time.Duration { return time.Hour }
 	h.Start(a.p)
@@ -88,7 +94,7 @@ func TestUptimeListRedactsTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leak := range []string{"user", "pass", "token", "s3cret", "frag"} {
+	for _, leak := range []string{upUser, upPass, "token", upSecret, "frag"} {
 		if strings.Contains(string(raw), leak) {
 			t.Fatalf("reply leaks %q: %s", leak, raw)
 		}

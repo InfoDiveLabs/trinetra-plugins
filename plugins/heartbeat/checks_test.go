@@ -53,8 +53,8 @@ func TestParseCheckErrors(t *testing.T) {
 }
 
 func TestToken(t *testing.T) {
-	a, b := Token("secret-secret-secret", "x"), Token("secret-secret-secret", "y")
-	if len(a) != 24 || a == b || a != Token("secret-secret-secret", "x") || a == Token("other-other-other-1", "x") {
+	a, b := Token(testSecret, "x"), Token(testSecret, "y")
+	if len(a) != 24 || a == b || a != Token(testSecret, "x") || a == Token(testSecret+"-other", "x") {
 		t.Fatalf("a=%q b=%q", a, b)
 	}
 	for _, r := range a {

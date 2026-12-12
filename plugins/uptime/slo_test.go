@@ -412,7 +412,19 @@ func objectivesTable(t *testing.T, h *pluginsdktest.FakeHost) ([]string, [][]str
 	}
 	for _, w := range res.Widgets {
 		if w.Kind == protocol.WidgetTable && w.Title == "Objectives" {
-			return w.Table.Columns, w.Table.Rows
+			var cols []string
+			for _, c := range w.Table.Cols {
+				cols = append(cols, c.Label)
+			}
+			var rows [][]string
+			for _, r := range w.Table.Cells {
+				var row []string
+				for _, c := range r {
+					row = append(row, c.Text)
+				}
+				rows = append(rows, row)
+			}
+			return cols, rows
 		}
 	}
 	return nil, nil
@@ -457,7 +469,7 @@ func TestObjectivesStates(t *testing.T) {
 		{SLOState{Checked: true, Verdict: SLOVerdict{HasBudget: true, Remaining: 40}}, "ok"},
 	} {
 		ws := Objectives([]Check{c}, map[string]SLOState{"web": tc.st})
-		if got := ws[0].Table.Rows[0][6]; got != tc.want {
+		if got := ws[0].Table.Cells[0][6].Text; got != tc.want {
 			t.Errorf("state = %q, want %q", got, tc.want)
 		}
 	}
@@ -477,5 +489,42 @@ func TestSLOSeriesReadErrorDegradesWithoutAlerts(t *testing.T) {
 	})
 	if len(h.Alerts()) != 0 || len(h.Resolved()) != 0 {
 		t.Fatalf("alerts = %+v resolved = %+v", h.Alerts(), h.Resolved())
+	}
+}
+
+func TestObjectiveTableAgreesWithFastBurnAlert(t *testing.T) {
+	e := newSLOEnv(t, "tcp a.test:1 name=web slo=99.9 slo_window=7d")
+	e.a.slo.entries["web"] = &sloEntry{long: []pluginsdk.SeriesPoint{}, longAt: t0}
+	e.set("web", true)
+	e.a.evaluateSLO()
+	if alertCount(e.h, "check.web.slo_fast_burn", "critical") != 1 {
+		t.Fatalf("alerts = %+v", e.h.Alerts())
+	}
+	cs, _ := e.a.store.Snapshot()
+	row := Objectives(cs, e.a.sloSnapshot())[0].Table.Cells[0]
+	if row[5].Empty || row[6].Text != "fast burn" {
+		t.Fatalf("burn = %+v state = %+v", row[5], row[6])
+	}
+}
+
+func TestObjectiveNoDataOnlyWithoutSamples(t *testing.T) {
+	c := Check{Name: "web", SLO: 99.9, SLOWindow: 24 * time.Hour}
+	row := Objectives([]Check{c}, map[string]SLOState{"web": {Checked: true}})[0].Table.Cells[0]
+	if !row[5].Empty || row[6].Text != "no data" {
+		t.Fatalf("burn = %+v state = %+v", row[5], row[6])
+	}
+	st := SLOState{Checked: true, Verdict: SLOVerdict{HasBurn1h: true, Burn1h: 0.5}}
+	row = Objectives([]Check{c}, map[string]SLOState{"web": st})[0].Table.Cells[0]
+	if row[5].Empty || row[6].Text == "no data" {
+		t.Fatalf("burn = %+v state = %+v", row[5], row[6])
+	}
+}
+
+func TestObjectivesPointToSLOPlugin(t *testing.T) {
+	c := Check{Name: "web", SLO: 99.9, SLOWindow: 24 * time.Hour}
+	ws := Objectives([]Check{c}, map[string]SLOState{})
+	last := ws[len(ws)-1]
+	if last.Text == nil || !strings.Contains(last.Text.Text, "SLOs from uptime checks") || !strings.Contains(last.Text.Text, "see SLOs") {
+		t.Fatalf("last = %+v", last)
 	}
 }

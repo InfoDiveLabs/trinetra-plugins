@@ -25,6 +25,10 @@ Flat or shrinking usage (growth of 0.01 points per day or less) and projections 
 - `<resource>.filling`, for example `disk.root.filling`: warning when days to full is at or below `warn_days`, critical at 3 days or less. It resolves once the projection is more than 10% past the warning limit, or when the trend flattens or the history is cleaned up.
 - At most 100 resources are forecast (memory, then ZFS pools, then disks in mount order); the plugin status says when some are left out.
 
+## Page and panel
+
+The Capacity page lists each resource with a usage meter, its growth trend and the time to full. The dashboard panel shows the soonest resource to fill, or a note that none is filling up. Before history exists the page shows a hint and the panel nothing; read failures are named on both.
+
 ## Settings
 
 | Setting | Default | |

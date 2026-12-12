@@ -10,6 +10,10 @@ Permissions:
 - `fleet.read`: to list the fleet's nodes and read their history, for the by-location table. Updating from 0.1.x to a version with this permission asks you to approve it again.
 - `alerts.raise`: to raise and resolve the down and expiry alerts.
 
+## Where it shows
+
+The Uptime page sits under Monitor in the sidebar: one table of checks with state, latency and days left, a latency chart and, with `slo=`, the objectives. The dashboard gets a latency panel and a **Checks down** tile that links to the page. A page with no checks configured shows as not set up yet.
+
 ## Checks
 
 One per line in the `checks` setting:
@@ -66,7 +70,7 @@ This plugin provides `checks@1` (host API 1.2): the series `check.<name>.up`, `c
 
 ## By location (fleet master)
 
-On a fleet master the Uptime page gets a **By location** table: one row per check, one column per node that runs this plugin, each cell `up`, `down` or `unknown` (no point in the last 10 minutes, or 3 times the check interval if longer). Run the plugin with the same checks on the master and on the nodes you want to compare. The table is read from the replicated history of `plugin.uptime.check.<name>.up` on each node.
+On a fleet master the Uptime page gets a **By location** table: one row per check, one column per node that runs this plugin, each cell a badge `up`, `down` or `unknown` (no point in the last 10 minutes, or 3 times the check interval if longer). Run the plugin with the same checks on the master and on the nodes you want to compare. The table is read from the replicated history of `plugin.uptime.check.<name>.up` on each node.
 
 - `check.<name>.down_everywhere` is raised critical on the master when at least two locations report the check and every one of them is down. It resolves as soon as one location is up, when the check is removed, or when the master stops seeing a fleet. The per-node `check.<name>.down` alerts stay on each node.
 - On a node that is not a master, without `fleet.read`, or with no other node reporting, the table is hidden, the alert is not raised and the plugin status is unchanged.

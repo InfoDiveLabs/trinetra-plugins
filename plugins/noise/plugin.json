@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "noise",
   "name": "Noise",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "Finds noisy and flapping alerts from the last 7 days and suggests how to quiet them.",
-  "host_api": "^1.1",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["alerts.read"],
   "permission_reasons": {
     "alerts.read": "Reads the last 7 days of alert history to find noisy and flapping alerts."
@@ -15,7 +16,9 @@
   "binaries": [],
   "contributes": {
     "slots": [
-      {"slot": "nav.page", "id": "noise", "title": "Alert noise", "min_role": "viewer"}
+      {"slot": "alert.column", "id": "noise", "title": "Noise", "min_role": "viewer", "order": 10},
+      {"slot": "alert.section", "id": "noise", "title": "Noise", "min_role": "viewer", "order": 30},
+      {"slot": "nav.page", "id": "noise", "title": "Noise", "min_role": "viewer", "section": "monitor", "icon": "bell", "order": 60}
     ]
   }
 }

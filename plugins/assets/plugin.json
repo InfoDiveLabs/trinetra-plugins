@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "assets",
   "name": "Assets",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "Per-server notes, costs and renewal dates, with renewal alerts and a monthly cost total per currency.",
-  "host_api": "^1.0",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["fleet.read", "alerts.raise"],
   "permission_reasons": {
     "fleet.read": "Lists fleet nodes so notes, costs and renewals can be matched to a server name.",
@@ -41,7 +42,8 @@
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Assets settings", "min_role": "admin"},
       {"slot": "alert.rules", "id": "rules", "title": "Renewal alert rules", "min_role": "admin"},
-      {"slot": "nav.page", "id": "assets", "title": "Assets", "min_role": "viewer"}
+      {"slot": "nav.page", "id": "assets", "title": "Assets", "min_role": "viewer", "icon": "wallet", "section": "settings", "order": 50},
+      {"slot": "node.column", "id": "cost", "title": "Cost", "min_role": "viewer", "align": "end", "order": 10}
     ]
   }
 }

@@ -195,6 +195,9 @@ type PBSData struct {
 	Snaps                   []Snap
 	Tasks                   []BackupTask
 	DSErr, SnapErr, TaskErr error
+	// URL is where the backup server is read from and OKAt the last poll where every read worked.
+	URL  string
+	OKAt time.Time
 	// NSNotes explains datastores whose namespaces could not be listed, so only their root namespace is checked.
 	NSNotes []string
 }
@@ -237,7 +240,7 @@ func listNamespaces(ctx context.Context, c *apiClient, store string) (nss []stri
 }
 
 func fetchPBS(ctx context.Context, c *apiClient, now time.Time, maxAge time.Duration) PBSData {
-	d := PBSData{Configured: true}
+	d := PBSData{Configured: true, URL: c.base.Scheme + "://" + c.base.Host}
 	d.Datastores, d.DSErr = fetchParsed(ctx, c, "/api2/json/status/datastore-usage", nil, parseDatastores)
 	if d.DSErr == nil {
 		var errs []string

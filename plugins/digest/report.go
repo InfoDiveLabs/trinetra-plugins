@@ -153,7 +153,7 @@ func Build(in Input) string {
 	}
 	return join([]section{
 		{"Period", periodText(in)},
-		{"Availability", availabilityText(in, PairIncidents(in.Hist, avStart, end), avStart, start, end)},
+		{"Time without a critical alert", availabilityText(in, PairIncidents(in.Hist, avStart, end), avStart, start, end)},
 		{"Alert counts", countText(in, start, end)},
 		{"Noisiest alerts", noisyText(in, start, end)},
 		{"Longest incident", longestText(inc)},
@@ -201,9 +201,9 @@ func availabilityText(in Input, inc []Incident, start, periodStart, end int64) s
 		if loc == nil {
 			loc = time.UTC
 		}
-		fmt.Fprintf(&b, "Availability since %s (when this host started recording; share of that time with no critical alert open):\n", time.Unix(start, 0).In(loc).Format("2 Jan 15:04 MST"))
+		fmt.Fprintf(&b, "Time without a critical alert, since %s (when this host started recording):\n", time.Unix(start, 0).In(loc).Format("2 Jan 15:04 MST"))
 	} else {
-		b.WriteString("Availability (share of the period with no critical alert open):\n")
+		b.WriteString("Time without a critical alert over the period:\n")
 	}
 	if len(in.Nodes) <= 1 {
 		fmt.Fprintf(&b, "  This host: %s\n", pct(local))

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -17,8 +18,11 @@ const (
 	firstChunk    = 7 * 24 * time.Hour
 	maxChunkReads = 100
 
-	statusWaiting = "waiting for " + checksRef
-	statusShort   = "collecting history"
+	waitInstall = "Install a checks provider such as Uptime to track this objective."
+	waitChoose  = "Choose which plugin provides checks under Integrations → SLO."
+	waitFirst   = "Waiting for the first checks."
+	waitUnknown = "Checks are unavailable. Open Integrations → SLO to see why."
+	statusShort = "collecting history"
 )
 
 type rangeFetch func(from, to int64) (pts []pluginsdk.SeriesPoint, truncated bool, err error)
@@ -112,4 +116,23 @@ func shortHistory(pts []pluginsdk.SeriesPoint, window time.Duration, now time.Ti
 		}
 	}
 	return oldest > from+int64(window/10/time.Second)
+}
+
+var disabledRe = regexp.MustCompile(`provider (\S+) is disabled`)
+
+// waitMessage turns the host's reason for an unavailable capability into the next step for the operator.
+func waitMessage(err error) string {
+	r := err.Error()
+	if m := disabledRe.FindStringSubmatch(r); m != nil {
+		return "Enable " + m[1] + " under Integrations to track this objective."
+	}
+	switch {
+	case strings.HasSuffix(r, "choose a provider"):
+		return waitChoose
+	case strings.Contains(r, "provider implements "):
+		return "Update the checks provider to track this objective."
+	case strings.HasSuffix(r, "no provider installed"):
+		return waitInstall
+	}
+	return waitUnknown
 }

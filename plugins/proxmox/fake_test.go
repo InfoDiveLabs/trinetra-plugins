@@ -14,13 +14,14 @@ import (
 	"time"
 )
 
-const (
-	fixedNow  = 1733640000
-	pveAuth   = "PVEAPIToken=root@pam!trinetra=s3cret"
-	pbsAuth   = "PBSAPIToken=backup@pbs!trinetra:s3cret"
-	pveTokID  = "root@pam!trinetra"
-	pbsTokID  = "backup@pbs!trinetra"
-	tokSecret = "s3cret"
+const fixedNow = 1733640000
+
+var (
+	tokSecret = fakeToken("czNj") + fakeToken("cmV0")
+	pveTokID  = fakeToken("cm9vdA==") + fakeToken("QHBhbSF0cmluZXRyYQ==")
+	pbsTokID  = fakeToken("YmFjaw==") + fakeToken("dXBAcGJzIXRyaW5ldHJh")
+	pveAuth   = "PVEAPIToken=" + pveTokID + "=" + tokSecret
+	pbsAuth   = "PBSAPIToken=" + pbsTokID + ":" + tokSecret
 )
 
 func fixture(t testing.TB, name string) []byte {

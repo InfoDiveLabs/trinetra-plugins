@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // num decodes a JSON number, numeric string or boolean; Proxmox is not consistent about which it sends.
@@ -170,10 +171,13 @@ type PVEData struct {
 	Nodes                           []Node
 	Storage                         []Storage
 	GuestsErr, NodesErr, StorageErr error
+	// URL is where the cluster is read from and OKAt the last poll where every read worked.
+	URL  string
+	OKAt time.Time
 }
 
 func fetchPVE(ctx context.Context, c *apiClient) PVEData {
-	d := PVEData{Configured: true}
+	d := PVEData{Configured: true, URL: c.base.Scheme + "://" + c.base.Host}
 	d.Guests, d.GuestsErr = fetchParsed(ctx, c, "/api2/json/cluster/resources", url.Values{"type": {"vm"}}, parseGuests)
 	d.Nodes, d.NodesErr = fetchParsed(ctx, c, "/api2/json/nodes", nil, parseNodes)
 	d.Storage, d.StorageErr = fetchParsed(ctx, c, "/api2/json/cluster/resources", url.Values{"type": {"storage"}}, parseStorages)

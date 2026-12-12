@@ -4,7 +4,7 @@ Per-server notes, costs and renewal dates for Trinetra, with renewal alerts and 
 
 Permissions:
 
-- `fleet.read`: reads the fleet roster to show each item's state and version. On a node that is not a fleet master the roster is the node itself, so only an item named after this node gets a state.
+- `fleet.read`: reads the fleet roster to link items that are nodes to Fleet and to match the Cost column to nodes. On a node that is not a fleet master the roster is the node itself, so only an item named after this node is linked.
 - `alerts.raise`: raises and resolves the renewal alerts.
 
 ## Items
@@ -22,7 +22,7 @@ backup-nas   cost=$40/year       renews=2027-01-15
 ```
 
 - The first word is a node name or id from the fleet, or any label for something that is not a node. It is matched to a node ignoring case. Quote it if it has spaces.
-- `cost`: the amount and a currency, written either side of the amount (`12.50EUR`, `EUR12.50`, `$5`), then `/month` or `/year`. The currency is a three-letter code (any case, shown upper case) or one symbol. A year is shown as a twelfth per month.
+- `cost`: the amount and a currency, written either side of the amount (`12.50EUR`, `EUR12.50`, `$5`), then `/month` or `/year`. The amount is at most 1000000000000 (a larger one is refused). The currency is a three-letter code (any case, shown upper case) or one symbol. A year is shown as a twelfth per month.
 - `renews`: a date. Quote values with spaces: `provider="Hetzner Cloud"`.
 - Names must differ after lower-casing and replacing anything other than letters and digits with `-` (`web.1` and `web-1` clash), because the name is part of the alert key.
 
@@ -34,7 +34,9 @@ Currencies are never converted. The page totals each one separately, and `$` and
 
 ## Page
 
-The Assets page has a table of all items joined with the fleet (state and version are `-` when no node matches or the roster cannot be read, which the page says), the monthly and yearly cost per currency, and the renewals within 90 days or overdue, soonest first.
+The Assets page has one table of all items: the name (linked to Fleet when it is a node), the cost as written, the renewal date, a status badge (overdue, due soon within `warn_days`, ok; empty with no renewal date) and the note. Below it the monthly and yearly cost per currency. A problem with the setting or with reading the fleet roster shows above the table. With no items the page shows the not-set-up notice.
+
+The Fleet table gets a Cost column with each node's monthly cost, matched to the item by node name or id. Nodes without an item or without a cost stay empty.
 
 ## Build
 

@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -68,8 +70,9 @@ func newApp(dir string) *app {
 	a.sched = Schedule{Weekly: true, Hour: 9, Weekday: time.Monday, Loc: time.Local}
 	a.p.HandleValidateConfig(validateConfig)
 	a.p.OnConfig(a.apply)
-	a.p.HandleSlot("report", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return a.page(), nil
+	a.p.HandleSlotState("report", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
+		ws, state := a.page()
+		return ws, state, nil
 	})
 	a.p.HandleAction("send-now", func(ctx context.Context, req pluginsdk.ActionRequest) (pluginsdk.ActionResult, error) {
 		if err := a.sendReport(false); err != nil {
@@ -105,6 +108,19 @@ func parseSchedule(cfg pluginsdk.Config) (Schedule, pluginsdk.FieldErrors) {
 		errs = nil
 	}
 	return s, errs
+}
+
+func formatFieldErrors(errs pluginsdk.FieldErrors) string {
+	keys := make([]string, 0, len(errs))
+	for k := range errs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = k + ": " + errs[k]
+	}
+	return strings.Join(parts, "; ")
 }
 
 func validateConfig(cfg pluginsdk.Config) pluginsdk.FieldErrors {
@@ -158,7 +174,7 @@ func (a *app) apply(cfg pluginsdk.Config) {
 		}
 	}
 	if errs != nil {
-		a.cfgErr = fmt.Sprint(errs)
+		a.cfgErr = formatFieldErrors(errs)
 	} else {
 		a.sched, a.cfgErr = s, ""
 	}

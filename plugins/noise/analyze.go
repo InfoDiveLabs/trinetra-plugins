@@ -28,8 +28,8 @@ const (
 
 var valueRE = regexp.MustCompile(`^\s*\S+ = (-?[0-9]+(?:\.[0-9]+)?)\s*≥\s*threshold (-?[0-9]+(?:\.[0-9]+)?)`)
 
-// Stat is one alert key's behaviour over the analysed window.
-type Stat struct {
+// alertStat is one alert key's behaviour over the analysed window.
+type alertStat struct {
 	Key         string
 	Source      string
 	Fires       int
@@ -54,7 +54,7 @@ type keyData struct {
 }
 
 // Analyze pairs fire and recover records per key and derives the noise metrics and suggestions; loc decides which local hour a fire belongs to.
-func Analyze(recs []pluginsdk.AlertRecord, loc *time.Location) []Stat {
+func Analyze(recs []pluginsdk.AlertRecord, loc *time.Location) []alertStat {
 	sorted := append([]pluginsdk.AlertRecord(nil), recs...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Time < sorted[j].Time })
 	data := map[string]*keyData{}
@@ -93,7 +93,7 @@ func Analyze(recs []pluginsdk.AlertRecord, loc *time.Location) []Stat {
 			d.cycles = append(d.cycles, cycle{fire: d.open, recover: r.Time})
 		}
 	}
-	var out []Stat
+	var out []alertStat
 	for key, d := range data {
 		if len(d.fires) > 0 {
 			out = append(out, d.stat(key, loc))
@@ -108,8 +108,8 @@ func Analyze(recs []pluginsdk.AlertRecord, loc *time.Location) []Stat {
 	return out
 }
 
-func (d *keyData) stat(key string, loc *time.Location) Stat {
-	s := Stat{Key: key, Source: d.source, Fires: len(d.fires), Cycles: len(d.cycles), Flapping: flapping(d.cycles)}
+func (d *keyData) stat(key string, loc *time.Location) alertStat {
+	s := alertStat{Key: key, Source: d.source, Fires: len(d.fires), Cycles: len(d.cycles), Flapping: flapping(d.cycles)}
 	if d.isOpen {
 		s.Open = 1
 	}
@@ -143,7 +143,7 @@ func flapping(cs []cycle) bool {
 	return false
 }
 
-func (d *keyData) suggest(key string, s Stat, loc *time.Location) []string {
+func (d *keyData) suggest(key string, s alertStat, loc *time.Location) []string {
 	var out []string
 	if s.Fires >= minNoisyFires && (s.Flapping || s.Fires >= manyFires || (s.Cycles > 0 && s.FastShare >= 0.5)) {
 		out = append(out, d.raiseSentence(key))
@@ -190,7 +190,7 @@ func (d *keyData) raiseSentence(key string) string {
 	return "Raise this alert's threshold so short spikes stop firing it."
 }
 
-func forSentence(key string, s Stat) string {
+func forSentence(key string, s alertStat) string {
 	lead := fmt.Sprintf("%.0f%% of its fires recovered within 2 minutes.", s.FastShare*100)
 	switch {
 	case strings.HasPrefix(key, "fleet:rule:"):

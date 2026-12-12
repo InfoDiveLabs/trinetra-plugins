@@ -171,10 +171,10 @@ func TestAgainstFakeHost(t *testing.T) {
 	}
 
 	res, err := h.Render("capacity", protocol.SlotContext{})
-	if err != nil || len(res.Widgets) == 0 || res.Widgets[len(res.Widgets)-1].Kind != protocol.WidgetTable {
+	if err != nil || len(res.Widgets) == 0 || res.Widgets[0].Kind != protocol.WidgetTable {
 		t.Fatalf("render: %v %+v", err, res)
 	}
-	tbl := res.Widgets[len(res.Widgets)-1].Table
+	tbl := res.Widgets[0].Table
 	for _, row := range tbl.Rows {
 		if len(row) != len(tbl.Columns) {
 			t.Fatalf("row %v has %d cells for %d columns", row, len(row), len(tbl.Columns))

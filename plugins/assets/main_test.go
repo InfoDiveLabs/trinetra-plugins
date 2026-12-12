@@ -139,29 +139,29 @@ func TestAgainstFakeHost(t *testing.T) {
 	waitFor(t, "ok status", func() bool { return h.Status().State == "ok" })
 
 	res, err := h.Render("assets", protocol.SlotContext{})
-	if err != nil || len(res.Widgets) != 3 {
+	if err != nil || len(res.Widgets) != 2 || res.State != "" {
 		t.Fatalf("render: %v %+v", err, res)
 	}
 	tbl := res.Widgets[0].Table
-	if len(tbl.Rows) != 5 {
-		t.Fatalf("rows = %v", tbl.Rows)
+	if len(tbl.Cells) != 5 {
+		t.Fatalf("rows = %v", tbl.Cells)
 	}
-	if r := tbl.Rows[0]; r[0] != "alpha" || r[1] != "online" || r[2] != "0.6.0" || r[3] != "Hetzner" || r[4] != "10.00 EUR/month" {
+	if r := tbl.Cells[0]; r[0].Text != "alpha" || r[0].Href != pluginsdk.RefCore("fleet") || r[1].Text != "10.00 EUR/month" || r[3].Text != "due soon" {
 		t.Errorf("alpha row = %v", r)
 	}
-	if r := tbl.Rows[1]; r[1] != "offline" || r[4] != "120.00 EUR/year" {
+	if r := tbl.Cells[1]; r[0].Href == "" || r[1].Text != "120.00 EUR/year" || r[3].Text != "ok" {
 		t.Errorf("beta row = %v", r)
 	}
-	if r := tbl.Rows[2]; r[1] != "-" {
-		t.Errorf("unmatched row state = %v", r)
+	if r := tbl.Cells[2]; r[0].Href != "" || r[3].Text != "overdue" {
+		t.Errorf("unmatched row = %v", r)
 	}
-	totals := res.Widgets[1].Table.Rows
-	if len(totals) != 3 || totals[0][0] != "$" || totals[1][0] != "EUR" || totals[1][1] != "20.00" || totals[2][0] != "USD" {
+	totals := res.Widgets[1].KV.Items
+	if len(totals) != 3 || totals[0].Key != "$" || totals[1].Key != "EUR" || totals[2].Key != "USD" {
 		t.Fatalf("totals = %v", totals)
 	}
-	ren := res.Widgets[2].Table.Rows
-	if len(ren) != 3 || ren[0][0] != "Gamma.Local" || ren[1][0] != "alpha" || ren[2][0] != "beta" {
-		t.Fatalf("renewals = %v", ren)
+	col, err := h.RenderRows("cost", []protocol.RowRef{{Key: "n1", Name: "alpha"}, {Key: "n3", Name: "unrelated"}}, manifest.RoleViewer)
+	if err != nil || len(col.Cells) != 1 || col.Cells["n1"].Text != "10 EUR/mo" {
+		t.Fatalf("cost column: %v %+v", err, col)
 	}
 
 	h.SetConfig(map[string]any{"warn_days": 14, "items": []string{"alpha cost=10EUR/month renews=" + day(90)}})
@@ -186,14 +186,14 @@ func TestFleetErrorStillRenders(t *testing.T) {
 	if res.Widgets[0].Kind != protocol.WidgetText || !strings.Contains(res.Widgets[0].Text.Text, "fleet") {
 		t.Fatalf("widgets = %+v", res.Widgets)
 	}
-	if res.Widgets[1].Table.Rows[0][1] != "-" {
-		t.Fatalf("row = %v", res.Widgets[1].Table.Rows[0])
+	if res.Widgets[1].Table.Cells[0][1].Text != "5.00 EUR/month" {
+		t.Fatalf("row = %v", res.Widgets[1].Table.Cells[0])
 	}
 }
 
 func TestEmptyPage(t *testing.T) {
-	if w := Page(nil, nil, "", time.Now(), 14); len(w) != 1 || w[0].Kind != protocol.WidgetText {
-		t.Fatalf("empty page = %+v", w)
+	if w, state := Page(nil, nil, "", nil, time.Now(), 14); len(w) != 0 || state != "unconfigured" {
+		t.Fatalf("empty page = %+v %q", w, state)
 	}
 }
 

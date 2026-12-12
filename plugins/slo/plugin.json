@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "slo",
   "name": "SLO",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "publisher": "InfoDiveLabs",
   "description": "Availability objectives with error budgets and multi-window burn-rate alerts.",
-  "host_api": "^1.2",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "requires": [{"capability": "checks@1", "optional": true}],
   "permissions": ["metrics.read", "metrics.publish", "alerts.raise"],
   "permission_reasons": {
@@ -33,7 +34,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "SLO settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "objectives", "title": "SLOs", "min_role": "viewer"}
+      {"slot": "nav.page", "id": "objectives", "title": "SLOs", "min_role": "viewer", "section": "monitor", "icon": "target", "order": 30}
     ]
   }
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func TestManifestIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != "containers" || m.Version != "0.1.0" || m.HostAPI != "^1.3" || m.MinTrinetra != "0.8.0-beta.1" {
+	if m.ID != "containers" || m.Version != "0.2.0" || m.HostAPI != "^1.5" || m.MinTrinetra != "0.8.0-beta.3" {
 		t.Errorf("identity %s %s %s %s", m.ID, m.Version, m.HostAPI, m.MinTrinetra)
 	}
 	confirms := map[string]string{
@@ -40,19 +41,24 @@ func TestManifestIsValid(t *testing.T) {
 		id    string
 		title string
 		role  manifest.Role
+		order int
+		state []string
 	}
 	var slots []slot
 	for _, s := range m.Contributes.Slots {
-		slots = append(slots, slot{s.Slot, s.ID, s.Title, s.MinRole})
+		slots = append(slots, slot{s.Slot, s.ID, s.Title, s.MinRole, s.Order, s.States})
 	}
+	live := []string{"running", "restarting", "paused"}
 	wantSlots := []slot{
-		{manifest.SlotContainerAction, "start", "Start", manifest.RoleAdmin},
-		{manifest.SlotContainerAction, "stop", "Stop", manifest.RoleAdmin},
-		{manifest.SlotContainerAction, "restart", "Restart", manifest.RoleAdmin},
-		{manifest.SlotNavPage, "containers", "Containers", manifest.RoleViewer},
-		{manifest.SlotSettingsForm, "settings", "Container control", manifest.RoleAdmin},
+		{manifest.SlotContainerAction, "start", "Start", manifest.RoleAdmin, 10, []string{"exited", "created", "dead"}},
+		{manifest.SlotContainerAction, "stop", "Stop", manifest.RoleAdmin, 20, live},
+		{manifest.SlotContainerAction, "restart", "Restart", manifest.RoleAdmin, 30, live},
+		{manifest.SlotContainerSection, "recent", "Recent actions", manifest.RoleViewer, 0, nil},
+		{manifest.SlotSettingsForm, "settings", "Container control", manifest.RoleAdmin, 0, nil},
 	}
-	if !slices.Equal(slots, wantSlots) {
+	if !slices.EqualFunc(slots, wantSlots, func(a, b slot) bool {
+		return a.slot == b.slot && a.id == b.id && a.title == b.title && a.role == b.role && a.order == b.order && slices.Equal(a.state, b.state)
+	}) {
 		t.Errorf("slots %+v", slots)
 	}
 	var schema struct {
@@ -80,6 +86,13 @@ func TestManifestIsValid(t *testing.T) {
 	}
 }
 
+type fixture struct {
+	cs    []protocol.ContainerView
+	scope manifest.Scope
+}
+
+var fixtures = map[*pluginsdktest.FakeHost]fixture{}
+
 func startHost(t *testing.T, verbs, targets []string, cs []protocol.ContainerView, cfg map[string]any) *pluginsdktest.FakeHost {
 	t.Helper()
 	m, err := manifest.DecodeSource(manifestJSON)
@@ -92,6 +105,7 @@ func startHost(t *testing.T, verbs, targets []string, cs []protocol.ContainerVie
 		manifest.PermDockerControl: {Verbs: verbs, Targets: targets},
 	}})
 	h.SetContainers(cs)
+	fixtures[h] = fixture{cs: cs, scope: manifest.Scope{Perms: map[manifest.Permission]manifest.PermScope{manifest.PermDockerControl: {Verbs: verbs, Targets: targets}}}}
 	h.Start(newPlugin())
 	return h
 }
@@ -101,16 +115,15 @@ var all3 = []string{"start", "stop", "restart"}
 func drawer(t *testing.T, h *pluginsdktest.FakeHost, name string) []string {
 	t.Helper()
 	var got []string
-	for _, verb := range all3 {
-		res, err := h.Render(verb, protocol.SlotContext{Container: name})
-		if err != nil {
-			t.Fatal(err)
+	f := fixtures[h]
+	for _, c := range f.cs {
+		if c.Name != name {
+			continue
 		}
-		for _, w := range res.Widgets {
-			if w.Kind != protocol.WidgetAction || w.Action == nil || w.Action.Action != verb {
-				t.Fatalf("drawer %s: widget %+v", verb, w)
+		for _, verb := range all3 {
+			if allowed(f.scope, c, verb) {
+				got = append(got, verb)
 			}
-			got = append(got, verb)
 		}
 	}
 	return got
@@ -169,12 +182,6 @@ func TestLabelIsNotAuthorization(t *testing.T) {
 	if got := drawer(t, h, "tagged"); len(got) != 0 {
 		t.Errorf("labelled container outside a names grant: %v", got)
 	}
-	tb := table(t, renderAs(t, h, manifest.RoleAdmin), "Containers")
-	for i, row := range tb.Rows {
-		if row[0] == "tagged" && len(tb.RowActions[i]) != 0 {
-			t.Errorf("row actions for tagged: %v", tb.RowActions[i])
-		}
-	}
 }
 
 func TestPausedContainerOffersStopAndRestart(t *testing.T) {
@@ -198,21 +205,21 @@ func TestActionForwardsTicket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.Message != "Stopping web…" {
+	if !res.OK || res.Message != "" {
 		t.Errorf("stop result %+v", res)
 	}
 	res, err = h.Invoke(protocol.ActionRequest{Action: "start", Confirmed: true, Context: protocol.SlotContext{Container: "db"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.Message != "Started db." {
+	if !res.OK || res.Message != "" {
 		t.Errorf("start result %+v", res)
 	}
 	res, err = h.Invoke(protocol.ActionRequest{Action: "restart", Confirmed: true, Context: protocol.SlotContext{Container: "web"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.Message != "Restarting web…" {
+	if !res.OK || res.Message != "" {
 		t.Errorf("restart result %+v", res)
 	}
 	acts := h.ContainerActions()
@@ -278,5 +285,47 @@ func sendEvent(t *testing.T, h *pluginsdktest.FakeHost, kind string, at time.Tim
 	t.Helper()
 	if err := h.Call(protocol.CallOnEvent, protocol.EventNotice{Kind: kind, Time: at.Unix(), Payload: []byte(payload)}, &struct{}{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestActionStillChecksGrant(t *testing.T) {
+	cs := []protocol.ContainerView{{Name: "web", State: "running"}, {Name: "cache", State: "running"}}
+	h := startHost(t, all3, []string{"web"}, cs, nil)
+	res, err := h.Invoke(protocol.ActionRequest{Action: "stop", Confirmed: true, Params: map[string]string{"target": "cache"}})
+	if (err == nil && res.OK) || len(h.ContainerActions()) != 0 {
+		t.Errorf("out of scope: %+v %v", res, err)
+	}
+
+	h = startHost(t, all3, []string{"all"}, cs, nil)
+	h.SetContainerAction(func(r protocol.ContainerActionRequest) (protocol.ContainerActionResponse, error) {
+		return protocol.ContainerActionResponse{Job: "j"}, nil
+	})
+	for _, target := range []string{"ghost", strings.Repeat("x", 201)} {
+		res, err := h.Invoke(protocol.ActionRequest{Action: "stop", Confirmed: true, Params: map[string]string{"target": target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.OK || res.Message == "" || len(res.Message) > 200 {
+			t.Errorf("target %.10q: %+v", target, res)
+		}
+	}
+	res, err = h.Invoke(protocol.ActionRequest{Action: "start", Confirmed: true, Params: map[string]string{"target": "web"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK {
+		t.Errorf("start on a running container: %+v", res)
+	}
+	if n := len(h.ContainerActions()); n != 0 {
+		t.Errorf("%d actions reached the host", n)
+	}
+}
+
+func TestNoContainerActionRender(t *testing.T) {
+	h := startHost(t, all3, []string{"all"}, []protocol.ContainerView{{Name: "web", State: "running"}}, nil)
+	for _, id := range []string{"start", "stop", "restart", "containers"} {
+		if res, err := h.Render(id, protocol.SlotContext{Container: "web"}); err == nil && len(res.Widgets) != 0 {
+			t.Errorf("slot %s rendered %+v", id, res.Widgets)
+		}
 	}
 }

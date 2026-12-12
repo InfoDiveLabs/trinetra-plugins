@@ -4,8 +4,10 @@ package main
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"regexp"
@@ -134,11 +136,12 @@ func newApp() *app {
 	a := &app{p: pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON}), now: time.Now, timeout: defaultTimeout, eng: newEngine(), warned: map[string]bool{}}
 	a.p.OnConfig(a.apply)
 	a.p.HandleValidateConfig(validateConfig)
-	a.p.HandleSlot("cluster", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return clusterPage(a.view()), nil
+	a.p.HandleSlotState("cluster", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
+		ws, state := pageWidgets(a.view())
+		return ws, state, nil
 	})
 	a.p.HandleSlot("overview", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return overviewPanel(a.view()), nil
+		return panelWidgets(a.view()), nil
 	})
 	return a
 }
@@ -288,13 +291,48 @@ func collapse(prefix string, parts []namedErr) []string {
 	return out
 }
 
+func unreachableErr(err error) bool {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		return false
+	}
+	var op *net.OpError
+	var dns *net.DNSError
+	return errors.As(err, &op) || errors.As(err, &dns)
+}
+
+// sourceProblems explains one server's failed reads: unreachable reads become one line with the stale time, the rest keep their own reason.
+func sourceProblems(prefix, url string, okAt time.Time, hasData bool, parts []namedErr) []string {
+	var other []namedErr
+	reach := false
+	for _, p := range parts {
+		switch {
+		case p.err != nil && unreachableErr(p.err):
+			reach = true
+		default:
+			other = append(other, p)
+		}
+	}
+	var out []string
+	if reach {
+		line := "Cannot reach " + url + ". Check the URL and that the host is reachable from this server."
+		if hasData && !okAt.IsZero() {
+			line += " Showing data from " + okAt.UTC().Format("15:04") + " UTC."
+		}
+		out = append(out, line)
+	}
+	return append(out, collapse(prefix, other)...)
+}
+
 func problemsOf(d *Data) []string {
 	var out []string
 	if d.PVE.Configured {
-		out = append(out, collapse("PVE", []namedErr{{"guests", d.PVE.GuestsErr}, {"nodes", d.PVE.NodesErr}, {"storage", d.PVE.StorageErr}})...)
+		has := len(d.PVE.Guests)+len(d.PVE.Nodes)+len(d.PVE.Storage) > 0
+		out = append(out, sourceProblems("PVE", d.PVE.URL, d.PVE.OKAt, has, []namedErr{{"guests", d.PVE.GuestsErr}, {"nodes", d.PVE.NodesErr}, {"storage", d.PVE.StorageErr}})...)
 	}
 	if d.PBS.Configured {
-		out = append(out, collapse("PBS", []namedErr{{"datastores", d.PBS.DSErr}, {"snapshots", d.PBS.SnapErr}, {"tasks", d.PBS.TaskErr}})...)
+		has := len(d.PBS.Datastores)+len(d.PBS.Snaps)+len(d.PBS.Tasks) > 0
+		out = append(out, sourceProblems("PBS", d.PBS.URL, d.PBS.OKAt, has, []namedErr{{"datastores", d.PBS.DSErr}, {"snapshots", d.PBS.SnapErr}, {"tasks", d.PBS.TaskErr}})...)
 		out = append(out, d.PBS.NSNotes...)
 	}
 	return out
@@ -324,6 +362,12 @@ func (a *app) poll(ctx context.Context, rt *runtime) {
 	wg.Wait()
 	if ctx.Err() != nil {
 		return
+	}
+	if cur.PVE.Configured && cur.PVE.GuestsErr == nil && cur.PVE.NodesErr == nil && cur.PVE.StorageErr == nil {
+		cur.PVE.OKAt = now
+	}
+	if cur.PBS.Configured && cur.PBS.DSErr == nil && cur.PBS.SnapErr == nil && cur.PBS.TaskErr == nil {
+		cur.PBS.OKAt = now
 	}
 	if prev := a.last; prev != nil {
 		keepStale(cur, prev)
@@ -357,11 +401,17 @@ func (a *app) poll(ctx context.Context, rt *runtime) {
 		problems = append(problems, fmt.Sprintf("%d alert updates failed, see the plugin log", failed))
 	}
 
-	a.setView(&view{Data: cur, Picked: picked, Lim: lim, Problems: problems, Now: now, MaxAge: rt.s.maxAge})
+	a.setView(&view{Data: cur, Picked: picked, Lim: lim, Problems: problems, Now: now, MaxAge: rt.s.maxAge, FullPct: rt.s.fullPct})
 	a.report(cur, lim, problems)
 }
 
 func keepStale(cur, prev *Data) {
+	if cur.PVE.OKAt.IsZero() {
+		cur.PVE.OKAt = prev.PVE.OKAt
+	}
+	if cur.PBS.OKAt.IsZero() {
+		cur.PBS.OKAt = prev.PBS.OKAt
+	}
 	if cur.PVE.GuestsErr != nil {
 		cur.PVE.Guests = prev.PVE.Guests
 	}

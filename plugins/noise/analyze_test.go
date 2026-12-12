@@ -25,7 +25,7 @@ func cycles(key string, starts []int64, length int64) []pluginsdk.AlertRecord {
 	return out
 }
 
-func find(t *testing.T, stats []Stat, key string) Stat {
+func find(t *testing.T, stats []alertStat, key string) alertStat {
 	t.Helper()
 	for _, s := range stats {
 		if s.Key == key {
@@ -33,10 +33,10 @@ func find(t *testing.T, stats []Stat, key string) Stat {
 		}
 	}
 	t.Fatalf("no stat for %q in %+v", key, stats)
-	return Stat{}
+	return alertStat{}
 }
 
-func joined(s Stat) string { return strings.Join(s.Suggestions, " | ") }
+func joined(s alertStat) string { return strings.Join(s.Suggestions, " | ") }
 
 func TestFlappingNeedsFourCyclesInAnHour(t *testing.T) {
 	flap := cycles("flap", []int64{t0, t0 + 600, t0 + 1200, t0 + 1800}, 60)

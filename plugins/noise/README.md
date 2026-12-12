@@ -6,18 +6,19 @@ Permissions:
 
 - `alerts.read`: reads the alert history (fire and recover records) every 15 minutes.
 
-Needs host API 1.1. No settings.
+Needs host API 1.5 and Trinetra 0.8.0-beta.3. No settings.
 
-## What the page shows
+## Where it shows
 
-One row per alert key, most fires first:
+- **Alerts list, Noise column**: "flapping" (badge) for alerts that flap, otherwise "N fires · 7d". Alerts with no history in the window show "no history".
+- **Alert detail, Noise section**: fires in 7 days, median time to recover, share recovered within 2 minutes, and the suggestion.
+- **Monitor > Noise**: one table, most fires first (up to 200 rows), each alert linking to its detail. Columns: Fires, Flapping, Median recovery, Under 2 min, Suggestion.
+
+Definitions:
 
 - **Fires**: fire records in the last 7 days. A second fire while the alert is already open is not counted.
-- **Flapping**: yes when 4 fire and recover cycles fit inside any one hour (first fire to fourth recover).
-- **Median time to recover**: over fires that recovered.
-- **Recovered within 2 min**: share of recovered fires that recovered within 2 minutes.
-- **State**: "still firing" when the last fire has no recover yet. Open fires are left out of the two recovery columns.
-- **Suggestions**: sentences, see below.
+- **Flapping**: 4 fire and recover cycles fit inside any one hour (first fire to fourth recover).
+- **Median time to recover** and **Under 2 min**: over fires that recovered; open fires are left out and show nothing.
 
 Recover records with no fire in the window are ignored. Records of kind `report` (sent with notify.send) are not alerts and are excluded.
 
@@ -29,7 +30,7 @@ Recover records with no fire in the window are ignored. Records of kind `report`
 
 ## Limits
 
-The host returns at most 1000 events per call. The plugin pages backwards through the 7 days, up to 20 pages (20000 events). If that cap is hit, the page says so and shows how far back it reached, and the plugin status turns degraded. If the history cannot be read, the previous results stay on the page and the status is degraded.
+The host returns at most 1000 events per call. The plugin pages backwards through the 7 days, up to 20 pages (20000 events). If that cap is hit, or the history cannot be read, the plugin status turns degraded (the previous results stay on screen).
 
 ## Build
 

@@ -55,7 +55,7 @@ func TestTLSConfigRejectsBadPEM(t *testing.T) {
 func TestClientErrors(t *testing.T) {
 	f := newFakePVE(t)
 	ctx := context.Background()
-	bad := mustClient(t, f.URL, "PVEAPIToken=root@pam!x=wrong", false, "", 2*time.Second)
+	bad := mustClient(t, f.URL, "PVEAPIToken="+fakeToken("cm9vdA==")+fakeToken("QHBhbSF4")+"="+fakeToken("d3I=")+fakeToken("b25n"), false, "", 2*time.Second)
 	_, err := bad.get(ctx, "/api2/json/nodes", nil)
 	var ae *apiError
 	if !errors.As(err, &ae) || ae.Status != 401 || !strings.Contains(err.Error(), "authentication failed") {

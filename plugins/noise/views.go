@@ -6,12 +6,10 @@ import (
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
-const (
-	emptyHint = "No alerts fired in the last 7 days, so there is nothing to quiet."
-	maxRows   = 200
-)
+const maxRows = 200
 
 func duration(sec int64) string {
 	switch {
@@ -25,50 +23,72 @@ func duration(sec int64) string {
 	return fmt.Sprintf("%dd %dh", sec/86400, sec%86400/3600)
 }
 
-// NoisePage renders the nav page: problems and notes, then one row per alert key sorted by fires.
-func NoisePage(res result, problem string, loc *time.Location) []pluginsdk.Widget {
+// sectionWidgets is the Alerts detail section for one alert key.
+func sectionWidgets(s alertStat, ok bool) []pluginsdk.Widget {
+	if !ok {
+		return nil
+	}
+	items := []protocol.KV{{Key: "Fires (7d)", Value: fmt.Sprint(s.Fires)}}
+	if s.Cycles > 0 {
+		items = append(items,
+			protocol.KV{Key: "Median time to recover", Value: duration(s.MedianTTR)},
+			protocol.KV{Key: "Recover within 2 min", Value: fmt.Sprintf("%.0f%%", s.FastShare*100)})
+	}
+	out := []pluginsdk.Widget{pluginsdk.KV("Last 7 days", items...)}
+	if len(s.Suggestions) > 0 {
+		out = append(out, pluginsdk.Text("Suggestion", strings.Join(s.Suggestions, " ")))
+	}
+	return out
+}
+
+// pageWidgets is the suggestions page: notes about the data, then one table with a row per alert key, most fires first.
+func pageWidgets(res result, problem string) []pluginsdk.Widget {
 	var out []pluginsdk.Widget
-	var notes []string
 	if problem != "" {
-		notes = append(notes, problem)
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Alert history unavailable", strings.ToUpper(problem[:1])+problem[1:]+". It is retried every 15 minutes.")))
 	}
-	if res.truncated {
-		notes = append(notes, fmt.Sprintf("The history was cut off at %d events, so only alerts since %s are counted.", maxPages*pageSize, time.Unix(res.oldest, 0).In(loc).Format("2006-01-02 15:04 MST")))
+	stats := res.stats
+	if res.loaded && res.truncated {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("History cut off", fmt.Sprintf("Only alerts since %s are counted: the history stops at %d events.", time.Unix(res.oldest, 0).UTC().Format("2 Jan 15:04 UTC"), maxPages*pageSize))))
 	}
-	if len(notes) > 0 {
-		out = append(out, pluginsdk.Text("Notes", strings.Join(notes, "\n")))
-	}
-	if !res.loaded {
-		if problem != "" {
-			return out
+	if len(stats) == 0 {
+		if res.loaded {
+			out = append(out, pluginsdk.Compact(pluginsdk.Text("", "No alerts fired in the last 7 days.")))
 		}
-		return append(out, pluginsdk.Text("Alert noise", "Reading the alert history. This page fills in a few seconds after the plugin starts."))
+		return out
 	}
-	if len(res.stats) == 0 {
-		return append(out, pluginsdk.Text("Alert noise", emptyHint))
+	cols := []protocol.Column{
+		{Label: "Alert", Priority: "title"},
+		{Label: "Fires", Align: "end"},
+		{Label: "Flapping"},
+		{Label: "Median recovery", Align: "end"},
+		{Label: "Under 2 min", Align: "end"},
+		{Label: "Suggestion", Wrap: true, Priority: "low"},
 	}
-	rows := make([][]string, 0, len(res.stats))
-	for _, s := range res.stats {
-		if len(rows) == maxRows {
+	cells := make([][]protocol.Cell, 0, len(stats))
+	for _, s := range stats {
+		if len(cells) == maxRows {
 			break
 		}
-		flap, ttr, fast := "no", "-", "-"
+		flap, ttr, fast, sug := pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.EmptyCell()
 		if s.Flapping {
-			flap = "yes"
+			flap = pluginsdk.BadgeCell("flapping", "warn")
 		}
 		if s.Cycles > 0 {
-			ttr = duration(s.MedianTTR)
-			fast = fmt.Sprintf("%.0f%%", s.FastShare*100)
+			ttr = pluginsdk.TextCell(duration(s.MedianTTR))
+			fast = pluginsdk.TextCell(fmt.Sprintf("%.0f%%", s.FastShare*100))
 		}
-		open := ""
-		if s.Open > 0 {
-			open = "still firing"
+		if len(s.Suggestions) > 0 {
+			sug = pluginsdk.TextCell(strings.Join(s.Suggestions, " "))
 		}
-		rows = append(rows, []string{s.Key, fmt.Sprint(s.Fires), flap, ttr, fast, open, strings.Join(s.Suggestions, " ")})
+		cells = append(cells, []protocol.Cell{
+			pluginsdk.LinkCell(s.Key, pluginsdk.RefCore("alert", "key", s.Key)),
+			pluginsdk.TextCell(fmt.Sprint(s.Fires)), flap, ttr, fast, sug,
+		})
 	}
-	out = append(out, pluginsdk.Table("Alerts in the last 7 days, most fires first", []string{"Alert", "Fires", "Flapping", "Median time to recover", "Recovered within 2 min", "State", "Suggestions"}, rows))
-	if len(res.stats) > maxRows {
-		out = append(out, pluginsdk.Text("More alerts", fmt.Sprintf("%d more alerts with fewer fires are not shown.", len(res.stats)-maxRows)))
+	out = append(out, pluginsdk.TypedTable("Last 7 days, most fires first", cols, cells))
+	if n := len(stats) - maxRows; n > 0 {
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("", fmt.Sprintf("%d more %s with fewer fires are not shown.", n, plural(n, "alert", "alerts")))))
 	}
-	return append(out, pluginsdk.Text("About these numbers", fmt.Sprintf("Updated %s from %d alert events. Flapping means 4 fire and recover cycles inside one hour. Recovery times count only alerts that recovered. Hours are in the local time of this host.", res.at.In(loc).Format("2006-01-02 15:04 MST"), res.events)))
+	return out
 }

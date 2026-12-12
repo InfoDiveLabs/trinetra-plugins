@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "logwatch",
   "name": "Logwatch",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "InfoDiveLabs",
   "description": "Raises alerts when container logs match a pattern, optionally N times within a window.",
-  "host_api": "^1.0",
+  "host_api": "^1.5",
+  "min_trinetra": "0.8.0-beta.3",
   "permissions": ["docker.read", "logs.read", "alerts.raise", "metrics.publish"],
   "permission_reasons": {
     "docker.read": "Lists running containers to decide which logs match a rule's container pattern.",
@@ -49,7 +50,7 @@
   "contributes": {
     "slots": [
       {"slot": "settings.form", "id": "settings", "title": "Logwatch settings", "min_role": "admin"},
-      {"slot": "nav.page", "id": "rules", "title": "Logwatch", "min_role": "viewer"}
+      {"slot": "nav.page", "id": "rules", "title": "Logwatch", "min_role": "viewer", "section": "monitor", "icon": "file-text", "order": 65}
     ]
   }
 }

@@ -53,6 +53,13 @@ func TestManifestValid(t *testing.T) {
 			t.Errorf("slot %s/%s missing", s.slot, s.id)
 		}
 	}
+	nav, _ := m.SlotDecl(manifest.SlotNavPage, "rules")
+	if nav.Section != "monitor" || nav.Icon != "file-text" || nav.Order != 65 {
+		t.Errorf("nav slot = %+v", nav)
+	}
+	if m.HostAPI != "^1.5" || m.MinTrinetra != "0.8.0-beta.3" || m.Version != "0.3.0" {
+		t.Errorf("host_api %q min %q version %q", m.HostAPI, m.MinTrinetra, m.Version)
+	}
 	if errs := manifest.ValidateValues(m.ConfigSchema, map[string]jsonRaw{
 		"rules": jsonRaw(`["r container=web match=ERROR"]`), "quiet": jsonRaw(`"5m"`), "poll_interval": jsonRaw(`"30s"`),
 	}); len(errs) != 0 {
@@ -192,11 +199,12 @@ func TestRulesPageAndStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Widgets) != 3 || res.Widgets[0].Kind != protocol.WidgetText || res.Widgets[1].Kind != protocol.WidgetStatus || res.Widgets[2].Kind != protocol.WidgetTable {
+	if len(res.Widgets) != 3 || res.Widgets[0].Kind != protocol.WidgetText || res.Widgets[1].Kind != protocol.WidgetTable || res.Widgets[2].Kind != protocol.WidgetLink {
 		t.Fatalf("widgets = %+v", res.Widgets)
 	}
-	row := res.Widgets[2].Table.Rows[0]
-	if len(row) != len(res.Widgets[2].Table.Columns) || row[5] != "1" || !strings.HasPrefix(row[6], "firing: web") {
+	tb := res.Widgets[1].Table
+	row := tb.Cells[0]
+	if len(row) != len(tb.Cols) || row[3].Text != "1" || row[2].Text != "firing" {
 		t.Fatalf("row = %v", row)
 	}
 }
@@ -204,8 +212,8 @@ func TestRulesPageAndStatus(t *testing.T) {
 func TestEmptyRulesPage(t *testing.T) {
 	h, _ := start(t, map[string]any{"rules": []string{}})
 	res, err := h.Render("rules", protocol.SlotContext{})
-	if err != nil || len(res.Widgets) != 1 || res.Widgets[0].Kind != protocol.WidgetText {
-		t.Fatalf("widgets = %+v err = %v", res.Widgets, err)
+	if err != nil || len(res.Widgets) != 0 || res.State != "unconfigured" {
+		t.Fatalf("widgets = %+v state = %q err = %v", res.Widgets, res.State, err)
 	}
 }
 

@@ -1,14 +1,16 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
-const emptyHint = "No checks configured. Add lines in the plugin settings, for example: nightly-backup every=24h grace=1h"
+type checkView = Row
 
 func baseURL(publicURL, listen string) string {
 	if u := strings.TrimRight(strings.TrimSpace(publicURL), "/"); u != "" {
@@ -23,69 +25,131 @@ func baseURL(publicURL, listen string) string {
 
 func pingURL(base, token string) string { return base + "/ping/" + token }
 
-func fmtTime(t time.Time) string {
+var pageNow = time.Now
+
+func spanText(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "under a minute"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d d", int(d.Hours()/24))
+}
+
+func dueCell(t time.Time) pluginsdk.Cell {
 	if t.IsZero() {
-		return "never"
+		return pluginsdk.EmptyCell()
 	}
-	return t.UTC().Format("2006-01-02 15:04:05 UTC")
+	if d := pageNow().Sub(t); d > 0 {
+		c := pluginsdk.TextCell("overdue " + spanText(d))
+		c.Tone = "crit"
+		return c
+	}
+	return pluginsdk.TextCell("in " + spanText(t.Sub(pageNow())))
 }
 
-func firstLine(s string, n int) string {
+func timeCell(t time.Time) pluginsdk.Cell {
+	if t.IsZero() {
+		return pluginsdk.EmptyCell()
+	}
+	return pluginsdk.TextCell(t.UTC().Format("2006-01-02 15:04 UTC"))
+}
+
+func stateCell(status string) pluginsdk.Cell {
+	switch status {
+	case "up":
+		return pluginsdk.BadgeCell("up", "ok")
+	case "late":
+		return pluginsdk.BadgeCell("late", "crit")
+	case "failed":
+		return pluginsdk.BadgeCell("failed", "crit")
+	}
+	return pluginsdk.BadgeCell("waiting", "muted")
+}
+
+func outputCell(s string) pluginsdk.Cell {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	if len(s) > n {
-		s = strings.ToValidUTF8(s[:n], "") + "..."
+	if len(s) > 120 {
+		s = strings.ToValidUTF8(s[:117], "") + "…"
 	}
-	return s
+	if s == "" {
+		return pluginsdk.EmptyCell()
+	}
+	return pluginsdk.TextCell(s)
 }
 
-// ChecksPage renders the check table and the copy-paste snippets.
-func ChecksPage(rows []Row, base string) []pluginsdk.Widget {
-	if len(rows) == 0 {
-		return []pluginsdk.Widget{pluginsdk.Text("Heartbeat", emptyHint)}
+// checkID is the name when it is a valid link parameter value, else "n<index>".
+func checkID(name string, i int) string {
+	if protocol.ValidPageParam("check", name) {
+		return name
 	}
-	items := make([]pluginsdk.StatusItem, 0, len(rows))
-	trs := make([][]string, 0, len(rows))
-	for _, r := range rows {
-		item := pluginsdk.StatusItem{Name: r.Name, State: "unknown", Detail: "waiting for first check-in"}
-		switch r.Status {
-		case "up":
-			item.State, item.Detail = "up", "last success "+fmtTime(r.LastSuccess)
-		case "late":
-			item.State, item.Detail = "down", "late, last success "+fmtTime(r.LastSuccess)
-		case "failed":
-			item.State, item.Detail = "down", "failed"
+	return fmt.Sprintf("n%d", i)
+}
+
+// pageWidgets returns the check table and the snippets of the selected check (the first when selected is unknown); without a token secret or checks it returns nothing and state "unconfigured".
+func pageWidgets(checks []checkView, base string, configured bool, selected string) (ws []pluginsdk.Widget, state string) {
+	if !configured || len(checks) == 0 {
+		return nil, "unconfigured"
+	}
+	cols := []pluginsdk.Column{
+		{Label: "Check", Priority: "title"},
+		{Label: "State"},
+		{Label: "Last ping", Align: "end"},
+		{Label: "Next due", Align: "end"},
+		{Label: "Last output", Wrap: true, Mono: true, Priority: "low"},
+		{Label: "Set up"},
+	}
+	cells := make([][]pluginsdk.Cell, 0, len(checks))
+	pickIdx := 0
+	for i, r := range checks {
+		if checkID(r.Name, i) == selected {
+			pickIdx = i
+			break
 		}
-		items = append(items, item)
-		trs = append(trs, []string{r.Name, r.Schedule, r.Status, fmtTime(r.LastPing), firstLine(r.Output, 120), pingURL(base, r.Token)})
 	}
-	out := []pluginsdk.Widget{
-		pluginsdk.Status("Checks", items...),
-		pluginsdk.Table("Details", []string{"Name", "Schedule", "Status", "Last ping", "Last output", "Ping URL"}, trs),
+	pick := checks[pickIdx]
+	for i, r := range checks {
+		id := checkID(r.Name, i)
+		link := pluginsdk.LinkCell("Show setup", pluginsdk.RefPageParam("checks", "check", id))
+		if i == pickIdx {
+			link = pluginsdk.TextCell("Showing")
+			link.Tone = "muted"
+		}
+		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(r.Name), stateCell(r.Status), timeCell(r.LastPing), dueCell(r.NextDue), outputCell(r.Output), link})
 	}
-	return append(out, Snippets(pingURL(base, rows[0].Token), rows[0].Name)...)
+	if strings.Contains(base, "://HOST:") {
+		ws = append(ws, pluginsdk.Compact(pluginsdk.Text("Ping address", "Replace HOST in these snippets with this server's address, or set Public URL in Heartbeat settings so they are ready to paste.")))
+	}
+	ws = append(ws, pluginsdk.TypedTable("Checks", cols, cells))
+	ws = append(ws, pluginsdk.Grouped("setup", Snippets(pingURL(base, pick.Token), pick.Name)...)...)
+	return ws, ""
 }
 
-// Snippets returns copy-paste integrations for the ping URL url of check name.
-func Snippets(url, name string) []pluginsdk.Widget {
+// Snippets returns the ping URL and copy-paste integrations for check name, as code widgets.
+func Snippets(u, name string) []pluginsdk.Widget {
 	curl := "curl -fsS -m 10 --retry 3 "
 	return []pluginsdk.Widget{
-		pluginsdk.Text("curl (example for "+name+")", strings.Join([]string{
+		pluginsdk.Code(name+" ping URL", u),
+		pluginsdk.Code("curl", strings.Join([]string{
 			"# success",
-			curl + url,
+			curl + u,
 			"# signal the start, then report the exit code and the last output",
-			curl + url + "/start",
+			curl + u + "/start",
 			"./job.sh > /tmp/job.log 2>&1",
-			curl + "--data-binary @/tmp/job.log " + url + "/$?",
+			curl + "--data-binary @/tmp/job.log " + u + "/$?",
 		}, "\n")),
-		pluginsdk.Text("restic", "restic backup /data && "+curl+url),
-		pluginsdk.Text("borgmatic", "# in the borgmatic configuration\nhealthchecks:\n    ping_url: "+url),
-		pluginsdk.Text("Proxmox backup (vzdump hook script)", strings.Join([]string{
+		pluginsdk.Code("restic", "restic backup /data && "+curl+u),
+		pluginsdk.Code("borgmatic", "# in the borgmatic configuration\nhealthchecks:\n    ping_url: "+u),
+		pluginsdk.Code("Proxmox backup (vzdump hook script)", strings.Join([]string{
 			"# /usr/local/bin/vzdump-hook.sh, then add: script: /usr/local/bin/vzdump-hook.sh to /etc/vzdump.conf",
 			"#!/bin/bash",
 			`case "$1" in`,
-			"  job-start) " + curl + url + "/start ;;",
-			"  job-end) " + curl + url + " ;;",
-			"  job-abort) " + curl + url + "/fail ;;",
+			"  job-start) " + curl + u + "/start ;;",
+			"  job-end) " + curl + u + " ;;",
+			"  job-abort) " + curl + u + "/fail ;;",
 			"esac",
 			"exit 0",
 		}, "\n")),

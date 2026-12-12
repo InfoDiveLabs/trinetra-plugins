@@ -71,7 +71,7 @@ func TestManifestDefaults(t *testing.T) {
 
 func TestAgainstFakeHost(t *testing.T) {
 	m := loadManifest(t)
-	h := pluginsdktest.New(t, "prometheus", m.Permissions, map[string]any{"listen": "127.0.0.1:0", "bearer_token": "tok", "include_fleet": true})
+	h := pluginsdktest.New(t, "prometheus", m.Permissions, map[string]any{"listen": "127.0.0.1:0", "bearer_token": testTok, "include_fleet": true})
 	h.SetSnapshot(testView())
 	h.SetFleetNodes([]protocol.NodeSummary{{ID: "n1", Name: "web", State: "online"}})
 	p, exp := newPlugin()
@@ -86,7 +86,7 @@ func TestAgainstFakeHost(t *testing.T) {
 	if code, _ := get(t, "http://"+addr+"/metrics", ""); code != 401 {
 		t.Fatalf("unauthenticated status %d", code)
 	}
-	code, body := get(t, "http://"+addr+"/metrics", "Bearer tok")
+	code, body := get(t, "http://"+addr+"/metrics", "Bearer "+testTok)
 	if code != 200 || !strings.Contains(body, "trinetra_cpu_usage_percent 12.5\n") || !strings.Contains(body, `trinetra_node_up{node="web",id="n1"} 1`) {
 		t.Fatalf("status %d body:\n%s", code, body)
 	}

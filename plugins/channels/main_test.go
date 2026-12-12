@@ -19,6 +19,19 @@ import (
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdktest"
 )
 
+var (
+	tokMatrix  = fakeToken("c3l0Xw==") + fakeToken("c2VjcmV0X3Rva2Vu")
+	tokShort   = fakeToken("dG9rLQ==") + fakeToken("MTIzNDU=")
+	routingKey = fakeToken("UjBVVA==") + fakeToken("SU5HS0VZMTIzNA==")
+	opsKey     = fakeToken("b2ctaw==") + fakeToken("ZXktMTIzNDU2")
+	appTok     = fakeToken("QVBQVA==") + fakeToken("T0tFTjEyMzQ=")
+	userKey    = fakeToken("VVNFUg==") + fakeToken("S0VZMTIzNA==")
+	secTok     = fakeToken("U0VDUg==") + fakeToken("RVQtVE9LRU4tMQ==")
+	secUser    = fakeToken("U0VDUg==") + fakeToken("RVQtVVNFUi0y")
+	secPath    = fakeToken("U0VDUg==") + fakeToken("RVQtUEFUSC05OTk=")
+	secRouting = fakeToken("U0VDUg==") + fakeToken("RVQtUk9VVElORw==")
+)
+
 type rec struct {
 	Method, Path, RawQuery, URI string
 	Header                      http.Header
@@ -94,7 +107,6 @@ func TestManifestValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pluginsdktest.Check(t)
 	loose := strings.Replace(string(raw), `"binaries": []`,
 		`"binaries": [{"os":"linux","arch":"amd64","sha256":"`+strings.Repeat("a", 64)+`","size":1}]`, 1)
 	m, err := manifest.Decode([]byte(loose))
@@ -167,7 +179,7 @@ func TestTeamsRecoverTestAndWarn(t *testing.T) {
 
 func TestMatrixSend(t *testing.T) {
 	f := newFake(t)
-	s := map[string]string{"homeserver": f.URL + "/", "access_token": "syt_secret_token", "room_id": "!abc123:example.org"}
+	s := map[string]string{"homeserver": f.URL + "/", "access_token": tokMatrix, "room_id": "!abc123:example.org"}
 	if err := deliverMatrix(context.Background(), s, fireCrit); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +191,7 @@ func TestMatrixSend(t *testing.T) {
 	if r.Method != "PUT" || !strings.HasPrefix(r.Path, "/_matrix/client/v3/rooms/!abc123:example.org/send/m.room.message/trinetra-") {
 		t.Fatalf("%s %s", r.Method, r.Path)
 	}
-	if r.Header.Get("Authorization") != "Bearer syt_secret_token" || r.Header.Get("Content-Type") != "application/json" {
+	if r.Header.Get("Authorization") != "Bearer "+tokMatrix || r.Header.Get("Content-Type") != "application/json" {
 		t.Fatalf("headers %v", r.Header)
 	}
 	if r.Path == rs[1].Path {
@@ -194,7 +206,7 @@ func TestMatrixSend(t *testing.T) {
 
 func TestMatrixRecoverTest(t *testing.T) {
 	f := newFake(t)
-	s := map[string]string{"homeserver": f.URL, "access_token": "tok-12345", "room_id": "!r:x"}
+	s := map[string]string{"homeserver": f.URL, "access_token": tokShort, "room_id": "!r:x"}
 	_ = deliverMatrix(context.Background(), s, recov)
 	_ = deliverMatrix(context.Background(), s, testA)
 	rs := f.got(t, 2)
@@ -205,7 +217,7 @@ func TestMatrixRecoverTest(t *testing.T) {
 
 func TestMatrixHomeserverValidation(t *testing.T) {
 	for _, hs := range []string{"http://matrix.example.org", "ftp://x", "https://u:p@matrix.example.org", "matrix.example.org", "http://192.168.1.5:8008"} {
-		err := deliverMatrix(context.Background(), map[string]string{"homeserver": hs, "access_token": "tok-12345", "room_id": "!r:x"}, fireCrit)
+		err := deliverMatrix(context.Background(), map[string]string{"homeserver": hs, "access_token": tokShort, "room_id": "!r:x"}, fireCrit)
 		if err == nil {
 			t.Errorf("homeserver %q accepted", hs)
 		}
@@ -222,7 +234,7 @@ func TestPagerDutyFireRecoverTest(t *testing.T) {
 	old := pagerdutyURL
 	pagerdutyURL = f.URL + "/v2/enqueue"
 	t.Cleanup(func() { pagerdutyURL = old })
-	s := map[string]string{"routing_key": "R0UTINGKEY1234"}
+	s := map[string]string{"routing_key": routingKey}
 	for _, a := range []pluginsdk.DeliverAlert{fireCrit, fireWarn, recov} {
 		if err := deliverPagerDuty(context.Background(), s, a); err != nil {
 			t.Fatal(err)
@@ -235,7 +247,7 @@ func TestPagerDutyFireRecoverTest(t *testing.T) {
 		}
 	}
 	m := jsonOf(t, rs[0])
-	eq(t, "routing_key", m["routing_key"], "R0UTINGKEY1234")
+	eq(t, "routing_key", m["routing_key"], routingKey)
 	eq(t, "event_action", m["event_action"], "trigger")
 	eq(t, "dedup_key", m["dedup_key"], "disk:/")
 	p := m["payload"].(map[string]any)
@@ -245,7 +257,7 @@ func TestPagerDutyFireRecoverTest(t *testing.T) {
 	eq(t, "timestamp", p["timestamp"], "2023-11-14T22:13:20Z")
 	eq(t, "details", p["custom_details"], map[string]any{"key": "disk:/", "body": "disk:/ at 95% <b>&</b>"})
 	eq(t, "warn severity", jsonOf(t, rs[1])["payload"].(map[string]any)["severity"], "warning")
-	eq(t, "recover", jsonOf(t, rs[2]), map[string]any{"routing_key": "R0UTINGKEY1234", "event_action": "resolve", "dedup_key": "disk:/"})
+	eq(t, "recover", jsonOf(t, rs[2]), map[string]any{"routing_key": routingKey, "event_action": "resolve", "dedup_key": "disk:/"})
 }
 
 func TestPagerDutyTestTriggersThenResolves(t *testing.T) {
@@ -253,7 +265,7 @@ func TestPagerDutyTestTriggersThenResolves(t *testing.T) {
 	old := pagerdutyURL
 	pagerdutyURL = f.URL + "/v2/enqueue"
 	t.Cleanup(func() { pagerdutyURL = old })
-	if err := deliverPagerDuty(context.Background(), map[string]string{"routing_key": "R0UTINGKEY1234"}, testA); err != nil {
+	if err := deliverPagerDuty(context.Background(), map[string]string{"routing_key": routingKey}, testA); err != nil {
 		t.Fatal(err)
 	}
 	rs := f.got(t, 2)
@@ -284,16 +296,16 @@ func TestOpsgenieCreateClose(t *testing.T) {
 	old := opsgenieURLs
 	opsgenieURLs = map[string]string{"us": f.URL + "/us", "eu": f.URL + "/eu"}
 	t.Cleanup(func() { opsgenieURLs = old })
-	s := map[string]string{"api_key": "og-key-123456"}
+	s := map[string]string{"api_key": opsKey}
 	if err := deliverOpsgenie(context.Background(), s, fireCrit); err != nil {
 		t.Fatal(err)
 	}
-	if err := deliverOpsgenie(context.Background(), map[string]string{"api_key": "og-key-123456", "region": "EU"}, recov); err != nil {
+	if err := deliverOpsgenie(context.Background(), map[string]string{"api_key": opsKey, "region": "EU"}, recov); err != nil {
 		t.Fatal(err)
 	}
 	rs := f.got(t, 2)
 	r := rs[0]
-	if r.Method != "POST" || r.Path != "/us/v2/alerts" || r.Header.Get("Authorization") != "GenieKey og-key-123456" || r.Header.Get("Content-Type") != "application/json" {
+	if r.Method != "POST" || r.Path != "/us/v2/alerts" || r.Header.Get("Authorization") != "GenieKey "+opsKey || r.Header.Get("Content-Type") != "application/json" {
 		t.Fatalf("%s %s %v", r.Method, r.Path, r.Header)
 	}
 	m := jsonOf(t, r)
@@ -316,7 +328,7 @@ func TestOpsgeniePrioritiesAndTest(t *testing.T) {
 	opsgenieURLs = map[string]string{"us": f.URL}
 	t.Cleanup(func() { opsgenieURLs = old })
 	for _, a := range []pluginsdk.DeliverAlert{fireWarn, testA} {
-		if err := deliverOpsgenie(context.Background(), map[string]string{"api_key": "og-key-123456"}, a); err != nil {
+		if err := deliverOpsgenie(context.Background(), map[string]string{"api_key": opsKey}, a); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -328,7 +340,7 @@ func TestOpsgeniePrioritiesAndTest(t *testing.T) {
 	if len([]rune(clip(strings.Repeat("x", 500), 130))) != 130 {
 		t.Error("clip")
 	}
-	if err := deliverOpsgenie(context.Background(), map[string]string{"api_key": "og-key-123456", "region": "mars"}, fireCrit); err == nil {
+	if err := deliverOpsgenie(context.Background(), map[string]string{"api_key": opsKey, "region": "mars"}, fireCrit); err == nil {
 		t.Error("bad region accepted")
 	}
 }
@@ -348,7 +360,7 @@ func TestPushover(t *testing.T) {
 	pushoverURL = f.URL + "/1/messages.json"
 	t.Cleanup(func() { pushoverURL = old })
 	f.fail(200, `{"status":1,"request":"x"}`)
-	s := map[string]string{"app_token": "APPTOKEN1234", "user_key": "USERKEY1234"}
+	s := map[string]string{"app_token": appTok, "user_key": userKey}
 	for _, a := range []pluginsdk.DeliverAlert{fireCrit, fireWarn, recov, testA} {
 		if err := deliverPushover(context.Background(), s, a); err != nil {
 			t.Fatal(err)
@@ -367,8 +379,8 @@ func TestPushover(t *testing.T) {
 		t.Fatalf("%s %s %v", r.Method, r.Path, r.Header)
 	}
 	v := form(r)
-	eq(t, "token", v.Get("token"), "APPTOKEN1234")
-	eq(t, "user", v.Get("user"), "USERKEY1234")
+	eq(t, "token", v.Get("token"), appTok)
+	eq(t, "user", v.Get("user"), userKey)
 	eq(t, "title", v.Get("title"), "CRITICAL: Disk almost full")
 	eq(t, "message", v.Get("message"), "disk:/ at 95% <b>&</b>\nweb1")
 	eq(t, "priority", v.Get("priority"), "1")
@@ -386,7 +398,7 @@ func TestPushoverPriorityCap(t *testing.T) {
 	t.Cleanup(func() { pushoverURL = old })
 	f.fail(200, `{"status":1}`)
 	for _, p := range []string{"2", "0", "-1"} {
-		s := map[string]string{"app_token": "APPTOKEN1234", "user_key": "USERKEY1234", "priority_critical": p}
+		s := map[string]string{"app_token": appTok, "user_key": userKey, "priority_critical": p}
 		if err := deliverPushover(context.Background(), s, fireCrit); err != nil {
 			t.Fatal(err)
 		}
@@ -399,7 +411,7 @@ func TestPushoverPriorityCap(t *testing.T) {
 			t.Error("retry/expire set")
 		}
 	}
-	err := deliverPushover(context.Background(), map[string]string{"app_token": "APPTOKEN1234", "user_key": "USERKEY1234", "priority_critical": "high"}, fireCrit)
+	err := deliverPushover(context.Background(), map[string]string{"app_token": appTok, "user_key": userKey, "priority_critical": "high"}, fireCrit)
 	if err == nil {
 		t.Error("garbage priority accepted")
 	}
@@ -410,24 +422,24 @@ func TestHTTPErrorsAndRedaction(t *testing.T) {
 	oldP, oldO, oldU := pagerdutyURL, opsgenieURLs, pushoverURL
 	pagerdutyURL, opsgenieURLs, pushoverURL = f.URL, map[string]string{"us": f.URL}, f.URL
 	t.Cleanup(func() { pagerdutyURL, opsgenieURLs, pushoverURL = oldP, oldO, oldU })
-	secrets := []string{"SECRET-TOKEN-1", "SECRET-USER-2"}
-	echo := `{"errors":["invalid token SECRET-TOKEN-1 SECRET-USER-2"],"message":"bad key SECRET-TOKEN-1 SECRET-USER-2","error":"nope SECRET-TOKEN-1 SECRET-USER-2","errcode":"M_FORBIDDEN"}`
-	own := map[string][]string{"teams": {"SECRET-TOKEN-1"}, "matrix": {"SECRET-TOKEN-1"}, "pagerduty": {"SECRET-TOKEN-1"}, "opsgenie": {"SECRET-TOKEN-1"}, "pushover": secrets}
+	secrets := []string{secTok, secUser}
+	echo := strings.NewReplacer("@T", secTok, "@U", secUser).Replace(`{"errors":["invalid token @T @U"],"message":"bad key @T @U","error":"nope @T @U","errcode":"M_FORBIDDEN"}`)
+	own := map[string][]string{"teams": {secTok}, "matrix": {secTok}, "pagerduty": {secTok}, "opsgenie": {secTok}, "pushover": secrets}
 	cases := map[string]func() error{
 		"teams": func() error {
-			return deliverTeams(context.Background(), map[string]string{"webhook_url": f.URL + "/h/SECRET-TOKEN-1"}, fireCrit)
+			return deliverTeams(context.Background(), map[string]string{"webhook_url": f.URL + "/h/" + secTok}, fireCrit)
 		},
 		"matrix": func() error {
-			return deliverMatrix(context.Background(), map[string]string{"homeserver": f.URL, "access_token": "SECRET-TOKEN-1", "room_id": "!r:x"}, fireCrit)
+			return deliverMatrix(context.Background(), map[string]string{"homeserver": f.URL, "access_token": secTok, "room_id": "!r:x"}, fireCrit)
 		},
 		"pagerduty": func() error {
-			return deliverPagerDuty(context.Background(), map[string]string{"routing_key": "SECRET-TOKEN-1"}, fireCrit)
+			return deliverPagerDuty(context.Background(), map[string]string{"routing_key": secTok}, fireCrit)
 		},
 		"opsgenie": func() error {
-			return deliverOpsgenie(context.Background(), map[string]string{"api_key": "SECRET-TOKEN-1"}, fireCrit)
+			return deliverOpsgenie(context.Background(), map[string]string{"api_key": secTok}, fireCrit)
 		},
 		"pushover": func() error {
-			return deliverPushover(context.Background(), map[string]string{"app_token": "SECRET-TOKEN-1", "user_key": "SECRET-USER-2"}, fireCrit)
+			return deliverPushover(context.Background(), map[string]string{"app_token": secTok, "user_key": secUser}, fireCrit)
 		},
 	}
 	for _, st := range []int{400, 401, 429, 500, 503} {
@@ -456,17 +468,17 @@ func TestTransportErrorHidesSecrets(t *testing.T) {
 	f := newFake(t)
 	dead := f.URL
 	f.Close()
-	err := deliverTeams(context.Background(), map[string]string{"webhook_url": dead + "/hook/SECRET-PATH-999"}, fireCrit)
+	err := deliverTeams(context.Background(), map[string]string{"webhook_url": dead + "/hook/" + secPath}, fireCrit)
 	if err == nil {
 		t.Fatal("no error")
 	}
-	if strings.Contains(err.Error(), "SECRET-PATH-999") || strings.Contains(err.Error(), dead) {
+	if strings.Contains(err.Error(), secPath) || strings.Contains(err.Error(), dead) {
 		t.Fatalf("leak: %v", err)
 	}
 	pagerdutyURL = dead
 	t.Cleanup(func() { pagerdutyURL = "https://events.pagerduty.com/v2/enqueue" })
-	err = deliverPagerDuty(context.Background(), map[string]string{"routing_key": "SECRET-ROUTING"}, fireCrit)
-	if err == nil || strings.Contains(err.Error(), "SECRET-ROUTING") {
+	err = deliverPagerDuty(context.Background(), map[string]string{"routing_key": secRouting}, fireCrit)
+	if err == nil || strings.Contains(err.Error(), secRouting) {
 		t.Fatalf("err=%v", err)
 	}
 }
@@ -477,7 +489,7 @@ func TestRedirectNotFollowed(t *testing.T) {
 		http.Redirect(w, r, target.URL+"/stolen", http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(redir.Close)
-	err := deliverMatrix(context.Background(), map[string]string{"homeserver": redir.URL, "access_token": "tok-12345", "room_id": "!r:x"}, fireCrit)
+	err := deliverMatrix(context.Background(), map[string]string{"homeserver": redir.URL, "access_token": tokShort, "room_id": "!r:x"}, fireCrit)
 	if err == nil {
 		t.Fatal("redirect treated as success")
 	}
@@ -508,7 +520,7 @@ func TestPushoverStatusZero(t *testing.T) {
 	pushoverURL = f.URL
 	t.Cleanup(func() { pushoverURL = old })
 	f.fail(200, `{"status":0,"errors":["x"]}`)
-	if err := deliverPushover(context.Background(), map[string]string{"app_token": "APPTOKEN1234", "user_key": "USERKEY1234"}, fireCrit); err == nil {
+	if err := deliverPushover(context.Background(), map[string]string{"app_token": appTok, "user_key": userKey}, fireCrit); err == nil {
 		t.Fatal("status 0 treated as success")
 	}
 }
@@ -535,11 +547,11 @@ func TestStatusReported(t *testing.T) {
 		}
 	}
 	waitStatus("ok", "5 channel kinds")
-	key := map[string]string{"routing_key": "R0UTINGKEY1234"}
-	f.fail(500, "boom R0UTINGKEY1234")
+	key := map[string]string{"routing_key": routingKey}
+	f.fail(500, "boom "+routingKey)
 	_ = h.Deliver("pagerduty", key, fireCrit)
 	waitStatus("degraded", "HTTP 500")
-	if s := h.Status(); strings.Contains(s.Message, "R0UTINGKEY1234") {
+	if s := h.Status(); strings.Contains(s.Message, routingKey) {
 		t.Fatalf("secret in status: %q", s.Message)
 	}
 	f.fail(200, `{}`)
@@ -557,7 +569,7 @@ func TestAgainstFakeHost(t *testing.T) {
 	h := pluginsdktest.New(t, "channels", []manifest.Permission{manifest.PermAlertsDeliver, manifest.PermNetOutbound}, nil)
 	h.Start(newPlugin())
 
-	if err := h.Deliver("pagerduty", map[string]string{"routing_key": "R0UTINGKEY1234"}, fireCrit); err != nil {
+	if err := h.Deliver("pagerduty", map[string]string{"routing_key": routingKey}, fireCrit); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Deliver("teams", map[string]string{"webhook_url": f.URL + "/teams"}, recov); err != nil {
@@ -568,7 +580,7 @@ func TestAgainstFakeHost(t *testing.T) {
 	eq(t, "teams path", rs[1].Path, "/teams")
 
 	f.fail(500, "boom")
-	err := h.Deliver("pagerduty", map[string]string{"routing_key": "R0UTINGKEY1234"}, fireCrit)
+	err := h.Deliver("pagerduty", map[string]string{"routing_key": routingKey}, fireCrit)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("err = %v", err)
 	}

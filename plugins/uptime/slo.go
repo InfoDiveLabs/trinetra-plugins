@@ -351,47 +351,72 @@ func stateText(s SLOState) string {
 		return "error"
 	case !s.Checked:
 		return "waiting for first run"
-	case !s.Verdict.HasBudget:
-		return "no data"
 	case s.Fast:
 		return "fast burn"
 	case s.Slow:
 		return "slow burn"
+	case !s.Verdict.HasBudget && !s.Verdict.HasBurn1h && !s.Verdict.HasBurn6h:
+		return "no data"
+	case !s.Verdict.HasBudget:
+		return "collecting"
 	case s.Verdict.Remaining < 0:
 		return "budget spent"
 	}
 	return "ok"
 }
 
+func stateTone(state string) string {
+	switch state {
+	case "ok":
+		return "ok"
+	case "slow burn":
+		return "warn"
+	case "error", "fast burn", "budget spent":
+		return "crit"
+	}
+	return "muted"
+}
+
 // Objectives renders the objectives table for the checks that set slo=; it is empty when none do.
 func Objectives(checks []Check, st map[string]SLOState) []pluginsdk.Widget {
-	var rows [][]string
+	cols := []pluginsdk.Column{
+		{Label: "Check", Priority: "title"},
+		{Label: "Target", Align: "end"},
+		{Label: "Window", Align: "end"},
+		{Label: "Good", Align: "end"},
+		{Label: "Budget left", Align: "end"},
+		{Label: "Burn 1h", Align: "end"},
+		{Label: "State"},
+	}
+	var cells [][]pluginsdk.Cell
 	var errLines []string
 	for _, c := range checks {
 		if c.SLO == 0 {
 			continue
 		}
 		s := st[c.Name]
-		row := []string{c.Name, fmt.Sprintf("%g%%", c.SLO), windowText(c.SLOWindow), "-", "-", "-", stateText(s)}
+		good, left, burn := pluginsdk.EmptyCell(), pluginsdk.EmptyCell(), pluginsdk.EmptyCell()
 		if v := s.Verdict; s.Err == "" {
 			if v.HasBudget {
-				row[3] = fmt.Sprintf("%.3f%%", v.GoodPct)
-				row[4] = fmt.Sprintf("%.1f%%", v.Remaining)
+				good = pluginsdk.TextCell(fmt.Sprintf("%.3f%%", v.GoodPct))
+				left = pluginsdk.TextCell(fmt.Sprintf("%.1f%%", v.Remaining))
 			}
 			if v.HasBurn1h {
-				row[5] = fmt.Sprintf("%.2f", v.Burn1h)
+				burn = pluginsdk.TextCell(fmt.Sprintf("%.2f", v.Burn1h))
 			}
 		} else {
 			errLines = append(errLines, c.Name+": "+s.Err)
 		}
-		rows = append(rows, row)
+		state := stateText(s)
+		cells = append(cells, []pluginsdk.Cell{pluginsdk.TextCell(c.Name), pluginsdk.TextCell(fmt.Sprintf("%g%%", c.SLO)), pluginsdk.TextCell(windowText(c.SLOWindow)), good, left, burn, pluginsdk.BadgeCell(state, stateTone(state))})
 	}
-	if len(rows) == 0 {
+	if len(cells) == 0 {
 		return nil
 	}
-	out := []pluginsdk.Widget{pluginsdk.Table("Objectives", []string{"Check", "Target", "Window", "Good", "Budget left", "Burn 1h", "State"}, rows)}
+	out := []pluginsdk.Widget{pluginsdk.TypedTable("Objectives", cols, cells),
+		pluginsdk.Compact(pluginsdk.Text("", "SLOs from uptime checks. For SLOs on system metrics, see SLOs."))}
 	if len(errLines) > 0 {
-		out = append(out, pluginsdk.Text("Objective series errors", strings.Join(errLines, "\n")))
+		out = append(out, pluginsdk.Compact(pluginsdk.Text("Objective series errors", strings.Join(errLines, "\n"))))
 	}
 	return out
 }

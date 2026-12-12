@@ -163,7 +163,7 @@ func TestAgainstFakeHost(t *testing.T) {
 		t.Fatalf("render: %v %+v", err, res)
 	}
 	tbl := res.Widgets[1]
-	if tbl.Kind != protocol.WidgetTable || len(tbl.Table.Rows) != 3 {
+	if tbl.Kind != protocol.WidgetTable || len(tbl.Table.Cells) != 3 {
 		t.Fatalf("table = %+v", tbl)
 	}
 	last := res.Widgets[len(res.Widgets)-1]
@@ -179,7 +179,7 @@ func TestAgainstFakeHost(t *testing.T) {
 	h.SetConfig(map[string]any{"objectives": []string{}})
 	waitFor(t, "empty page after objectives removed", func() bool {
 		res, err := h.Render("objectives", protocol.SlotContext{})
-		return err == nil && len(res.Widgets) == 1 && res.Widgets[0].Kind == protocol.WidgetText
+		return err == nil && len(res.Widgets) == 0 && res.State == "unconfigured"
 	})
 }
 
@@ -213,9 +213,9 @@ func TestErrorStateIsShortAndMessageListed(t *testing.T) {
 	o := Objective{Name: "web", Series: "cpu", Target: 99, Window: 24 * time.Hour}
 	msg := "read series: permission denied for a very long reason that would not fit a cell"
 	ws := ObjectivesPage([]Objective{o}, map[string]ObjState{"web": {Err: msg}}, nil)
-	row := ws[0].Table.Rows[0]
-	if got := row[len(row)-1]; got != "error" {
-		t.Fatalf("state cell = %q", got)
+	row := ws[0].Table.Cells[0]
+	if got := row[len(row)-1]; got.Text != "error" || !got.Badge || got.Tone != "crit" {
+		t.Fatalf("state cell = %+v", got)
 	}
 	found := false
 	for _, w := range ws {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/InfoDiveLabs/trinetra/sdk/pluginsdk"
+	"github.com/InfoDiveLabs/trinetra/sdk/protocol"
 )
 
 //go:embed plugin.json
@@ -42,14 +43,19 @@ type app struct {
 	polled    int
 	lastPoll  time.Time
 	lastCount map[string]int
+	running   []string
+	listed    bool
+	failed    map[string]bool
+	skipped   map[string]bool
 }
 
 func newApp() *app {
 	a := &app{p: pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON}), engine: NewEngine(), poll: defaultPoll, lastCount: map[string]int{}}
 	a.p.OnConfig(a.apply)
 	a.p.HandleValidateConfig(validateConfig)
-	a.p.HandleSlot("rules", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, error) {
-		return RulesPage(a.snapshot()), nil
+	a.p.HandleSlotState("rules", func(ctx context.Context, req pluginsdk.SlotRequest) ([]pluginsdk.Widget, string, error) {
+		ws, state := RulesPage(a.snapshot())
+		return ws, state, nil
 	})
 	return a
 }
@@ -139,26 +145,32 @@ func (a *app) send(ops []Op) {
 // pollOnce reads the logs of every running container a rule wants and applies the rules.
 func (a *app) pollOnce(now time.Time) {
 	conts, err := a.p.Containers()
+	a.setRunning(conts, err == nil)
 	if err != nil {
 		a.setPoll(now, 0, []string{"list containers: " + err.Error()}, nil)
 		return
 	}
 	keep := map[string]bool{}
 	var errs []string
+	failed, skipped := map[string]bool{}, map[string]bool{}
 	polled := 0
 	for _, c := range conts {
 		if c.State != "running" || !a.engine.Wants(c.Name) {
 			continue
 		}
 		if polled == maxPolled {
-			errs = append(errs, fmt.Sprintf("only the first %d matching containers are read", maxPolled))
-			break
+			if len(skipped) == 0 {
+				errs = append(errs, fmt.Sprintf("only the first %d matching containers are read", maxPolled))
+			}
+			skipped[c.Name] = true
+			continue
 		}
 		keep[c.Name] = true
 		polled++
 		logs, err := a.p.ContainerLogs(c.Name, logLines)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", c.Name, err))
+			failed[c.Name] = true
 			continue
 		}
 		a.send(a.engine.Observe(c.Name, logs, now))
@@ -175,7 +187,26 @@ func (a *app) pollOnce(now time.Time) {
 			a.p.Logf("warn", "publish: %v", err)
 		}
 	}
+	a.setReads(failed, skipped)
 	a.setPoll(now, polled, errs, counts)
+}
+
+func (a *app) setReads(failed, skipped map[string]bool) {
+	a.mu.Lock()
+	a.failed, a.skipped = failed, skipped
+	a.mu.Unlock()
+}
+
+func (a *app) setRunning(conts []protocol.ContainerView, ok bool) {
+	var names []string
+	for _, c := range conts {
+		if c.State == "running" {
+			names = append(names, c.Name)
+		}
+	}
+	a.mu.Lock()
+	a.running, a.listed = names, ok
+	a.mu.Unlock()
 }
 
 func (a *app) setPoll(now time.Time, polled int, errs []string, counts map[string]int) {
@@ -195,11 +226,15 @@ type view struct {
 	polled   int
 	lastPoll time.Time
 	notes    []string
+	running  []string
+	listed   bool
+	failed   map[string]bool
+	skipped  map[string]bool
 }
 
 func (a *app) snapshot() view {
 	a.mu.Lock()
-	v := view{rules: append([]Rule(nil), a.rules...), counts: map[string]int{}, polled: a.polled, lastPoll: a.lastPoll}
+	v := view{rules: append([]Rule(nil), a.rules...), counts: map[string]int{}, polled: a.polled, lastPoll: a.lastPoll, running: a.running, listed: a.listed, failed: a.failed, skipped: a.skipped}
 	for k, n := range a.lastCount {
 		v.counts[k] = n
 	}

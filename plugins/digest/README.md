@@ -1,6 +1,6 @@
 # Digest
 
-A daily or weekly plain-text report of how your host did, sent through your notification channels. Needs Trinetra 1.1 plugin API (`host_api ^1.1`).
+A daily or weekly plain-text report of how your host did, sent through your notification channels. Needs Trinetra 0.8.0-beta.3 or later (`host_api ^1.5`).
 
 Permissions:
 
@@ -20,14 +20,14 @@ Permissions:
 
 The next run is worked out per calendar date in that zone, so a daylight-saving change moves the instant but keeps the wall-clock time, and never skips or repeats a day. The time a scheduled report was last sent is kept in the plugin's data directory. After a restart a report that was due less than 6 hours ago and not yet sent goes out at once; one missed by 6 hours or more is skipped and the next one is waited for. A fresh install waits for its first scheduled time.
 
-If a scheduled send fails (for example the hourly limit), it is retried every 10 minutes until the 6-hour window closes. The Digest page shows the last error.
+If a scheduled send fails (for example the hourly limit), it is retried every 10 minutes until the 6-hour window closes. The Digest page shows the last error. If saved settings turn out to be invalid, the old schedule keeps running and the page shows a settings problem line above the report.
 
 ## What the report contains
 
 At most 4 KiB. If it would be longer, the lowest sections are dropped first, in this order from the end: containers, disk growth, longest incident, noisiest alerts. The last line says what was trimmed.
 
 - Period, in the configured zone.
-- Availability: the share of the period with no critical alert open. Overlapping critical alerts are counted once. If the host has recorded data for less than the period (the first point of the core `cpu` series is later than the period start), availability starts there and the report says "Availability since <time>". On a master, each node is listed; a node counts only its own `fleet:node:<id>:down` alert, and the master line counts every other critical alert it raised.
+- Time without a critical alert: the share of the period with no critical alert open. Overlapping critical alerts are counted once. If the host has recorded data for less than the period (the first point of the core `cpu` series is later than the period start), it starts there and the report says "Time without a critical alert, since <time>". On a master, each node is listed; a node counts only its own `fleet:node:<id>:down` alert, and the master line counts every other critical alert it raised.
 - Alert counts by severity: how many alerts fired in the period.
 - The 5 noisiest alert keys, by number of fires.
 - The longest incident: a fire paired with the next recover of the same key. An alert whose recover has no fire in the period started before it and is counted from the period start; one still firing at the end is counted to the end and marked as open.
@@ -38,7 +38,7 @@ Alert history returns at most 1000 events; if that limit is hit the report says 
 
 ## Send now
 
-The Digest page shows the last report and a **Send now** button (admin, written to the audit log). It sends a report for the same period ending now. It does not count as the scheduled report. If the host refuses it, for example with `notify rate limit: 6 per hour`, the page shows the error.
+The Digest page, under Plugins in the sidebar, shows the last report as code with a copy button and a **Send now** button. Send now is admin only: the host enforces it and asks to confirm in a dialog, and the send is written to the audit log. It sends a report for the same period ending now. It does not count as the scheduled report. If the host refuses it, for example with `notify rate limit: 6 per hour`, the page shows the error.
 
 ## Permissions
 

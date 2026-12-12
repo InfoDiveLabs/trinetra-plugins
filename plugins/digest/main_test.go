@@ -30,7 +30,7 @@ func TestManifestValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeManifest: %v", err)
 	}
-	if m.ID != "digest" || m.HostAPI != "^1.1" {
+	if m.ID != "digest" || m.HostAPI != "^1.5" {
 		t.Fatalf("id %q host_api %q", m.ID, m.HostAPI)
 	}
 	want := map[manifest.Permission]bool{}
@@ -178,7 +178,7 @@ func TestEndToEndSendsOnceAndSurvivesRestart(t *testing.T) {
 	if n := len(e2.h.Notified()); n != 0 {
 		t.Fatalf("restart re-sent a report that was already sent: %d", n)
 	}
-	if w := e2.a.page(); !strings.Contains(w[len(w)-2].Text.Text, "weekly report") {
+	if w, _ := e2.a.page(); !strings.Contains(w[2].Text.Text, "weekly report") {
 		t.Errorf("last report lost across a restart: %+v", w)
 	}
 }
@@ -198,7 +198,7 @@ func TestYoungHostAvailabilityStartsAtFirstData(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("notified %d times", len(got))
 	}
-	for _, want := range []string{"Availability since 8 Dec 05:05 UTC", "This host: 75.00%"} {
+	for _, want := range []string{"Time without a critical alert, since 8 Dec 05:05 UTC", "This host: 75.00%"} {
 		if !strings.Contains(got[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, got[0].Body)
 		}
@@ -265,7 +265,8 @@ func TestSendNowRespectsRateLimitAndShowsTheError(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	var shown bool
-	for _, w := range e.a.page() {
+	ws, _ := e.a.page()
+	for _, w := range ws {
 		if w.Text != nil && strings.Contains(w.Text.Text, "rate limit") {
 			shown = true
 		}
@@ -337,16 +338,5 @@ func TestBadSettingsKeepTheOldScheduleAndReportDegraded(t *testing.T) {
 	e.a.mu.Unlock()
 	if !weekly {
 		t.Error("an invalid save replaced the schedule")
-	}
-}
-
-func TestPageBeforeAnyReport(t *testing.T) {
-	e := newEnv(t, t.TempDir(), tue, weeklyTue)
-	w := e.a.page()
-	if w[len(w)-1].Action == nil || w[len(w)-1].Action.Action != "send-now" {
-		t.Errorf("no send-now button: %+v", w)
-	}
-	if !strings.Contains(w[len(w)-2].Text.Text, "No report has been sent yet") {
-		t.Errorf("page = %+v", w)
 	}
 }

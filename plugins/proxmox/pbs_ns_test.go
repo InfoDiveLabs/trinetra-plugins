@@ -247,9 +247,9 @@ func TestViewShowsNamespaceAndUnavailable(t *testing.T) {
 		Snaps:      []Snap{{Store: "main", NS: "prod/db", Type: "vm", ID: "100", Time: fixedNow - 60}, {Store: "main", Type: "ct", ID: "200", Time: fixedNow - 120}}}}
 	var out string
 	for _, w := range backupWidgets(&view{Data: d, Now: fixedClock()}) {
-		out += fmt.Sprint(w.Table.Rows)
+		out += fmt.Sprint(w.Table.Cells)
 	}
-	for _, want := range []string{"unavailable: chunk store missing", "unavailable: not mounted", "prod/db/vm/100"} {
+	for _, want := range []string{"unavailable", "chunk store missing", "not mounted", "prod/db/vm/100"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("panel lacks %q:\n%s", want, out)
 		}

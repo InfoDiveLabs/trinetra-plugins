@@ -22,6 +22,7 @@ var manifestJSON []byte
 const (
 	pluginID   = "containers"
 	keepRecent = 10
+	maxName    = 200
 )
 
 var now = time.Now
@@ -99,24 +100,20 @@ func newPlugin() *pluginsdk.Plugin {
 	p := pluginsdk.New(pluginsdk.Options{Manifest: manifestJSON})
 	rec := &recentLog{}
 	for _, verb := range verbs {
-		p.HandleSlot(verb, func(ctx context.Context, req protocol.SlotRequest) ([]protocol.Widget, error) {
-			return drawerButton(p, verb, req.Context.Container)
-		})
 		p.HandleAction(verb, func(ctx context.Context, req protocol.ActionRequest) (protocol.ActionResult, error) {
 			return act(p, rec, verb, req), nil
 		})
 	}
-	p.HandleSlot("containers", func(ctx context.Context, req protocol.SlotRequest) ([]protocol.Widget, error) {
-		cs, err := p.Containers()
-		if err != nil {
-			return nil, err
+	p.HandleSlot("recent", func(ctx context.Context, req protocol.SlotRequest) ([]protocol.Widget, error) {
+		if req.Context.Container == "" {
+			return nil, nil
 		}
 		for _, id := range rec.running() {
 			if st, err := p.JobStatus(id); err == nil && st.State != protocol.JobRunning {
 				rec.jobDone(id, st.State)
 			}
 		}
-		return pageWidgets(cs, p.Scope(), req.User.Role, rec.snapshot(), now()), nil
+		return sectionWidgets(req.Context.Container, rec.snapshot(), now()), nil
 	})
 	p.HandleEvent(func(n protocol.EventNotice) {
 		var payload map[string]string
@@ -133,22 +130,6 @@ func newPlugin() *pluginsdk.Plugin {
 	return p
 }
 
-func drawerButton(p *pluginsdk.Plugin, verb, name string) ([]protocol.Widget, error) {
-	if name == "" || !control(p.Scope()).AllowsVerb(verb) {
-		return nil, nil
-	}
-	cs, err := p.Containers()
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range cs {
-		if c.Name == name && allowed(p.Scope(), c, verb) {
-			return []protocol.Widget{pluginsdk.Action(verb, nil)}, nil
-		}
-	}
-	return nil, nil
-}
-
 func act(p *pluginsdk.Plugin, rec *recentLog, verb string, req protocol.ActionRequest) protocol.ActionResult {
 	name := req.Context.Container
 	if name == "" {
@@ -156,6 +137,21 @@ func act(p *pluginsdk.Plugin, rec *recentLog, verb string, req protocol.ActionRe
 	}
 	if name == "" {
 		return protocol.ActionResult{Message: "No container was named."}
+	}
+	if len(name) > maxName {
+		return protocol.ActionResult{Message: "That container name is not valid."}
+	}
+	cs, err := p.Containers()
+	if err != nil {
+		p.Logf("warn", "list containers: %v", err)
+		return protocol.ActionResult{Message: "Could not read the container list. Check that Docker is running, then try again."}
+	}
+	i := slices.IndexFunc(cs, func(c protocol.ContainerView) bool { return c.Name == name })
+	if i < 0 {
+		return protocol.ActionResult{Message: "No container named " + name + "."}
+	}
+	if !allowed(p.Scope(), cs[i], verb) {
+		return protocol.ActionResult{Message: "This action is not available for " + name + " right now."}
 	}
 	r := protocol.ContainerActionRequest{Name: name, Verb: verb, Ticket: req.Ticket}
 	if verb != "start" {
@@ -166,14 +162,10 @@ func act(p *pluginsdk.Plugin, rec *recentLog, verb string, req protocol.ActionRe
 		return protocol.ActionResult{Message: err.Error()}
 	}
 	if resp.Job == "" {
-		return protocol.ActionResult{OK: true, Message: map[string]string{"start": "Started ", "stop": "Stopped ", "restart": "Restarted "}[verb] + name + "."}
+		return protocol.ActionResult{OK: true}
 	}
 	rec.add(entry{at: now(), container: name, verb: verb, user: req.User.Name, plugin: pluginID, job: resp.Job, result: protocol.JobRunning})
-	msg := "Stopping " + name + "…"
-	if verb == "restart" {
-		msg = "Restarting " + name + "…"
-	}
-	return protocol.ActionResult{OK: true, Message: msg}
+	return protocol.ActionResult{OK: true}
 }
 
 func main() {

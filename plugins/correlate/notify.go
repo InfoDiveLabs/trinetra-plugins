@@ -13,7 +13,7 @@ const (
 	singleEvents   = 5
 	combinedMovers = 3
 	combinedEvents = 3
-	notifyPageHint = "Charts and the full list are on the Correlate page in the web UI."
+	notifyPageHint = "Charts and the full list are in the alert's detail in the web UI."
 	nothingMoved   = "No series moved by 3 or more robust deviations."
 )
 

@@ -62,7 +62,7 @@ func TestManifestDefaults(t *testing.T) {
 
 func TestAgainstFakeHost(t *testing.T) {
 	m := loadManifest(t)
-	h := pluginsdktest.New(t, "mcp", m.Permissions, map[string]any{"listen": "127.0.0.1:0", "token": "s3cret"})
+	h := pluginsdktest.New(t, "mcp", m.Permissions, map[string]any{"listen": "127.0.0.1:0", "token": testTok})
 	h.SetSnapshot(protocol.DashboardView{CPU: 12.5})
 	h.SetFleetNodes([]protocol.NodeSummary{{ID: "n1", Name: "web", State: "online"}})
 	h.SetContainers([]protocol.ContainerView{{Name: "db"}})
@@ -77,7 +77,7 @@ func TestAgainstFakeHost(t *testing.T) {
 		t.Fatalf("status %q want %q", h.Status().Message, want)
 	}
 
-	c := &client{t: t, url: "http://" + srv.addr() + "/mcp", token: "s3cret"}
+	c := &client{t: t, url: "http://" + srv.addr() + "/mcp", token: testTok}
 	init := c.rpc(1, "initialize", `{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}`)
 	if init.Error != nil || !strings.Contains(string(init.Result), `"protocolVersion":"2025-11-25"`) {
 		t.Fatalf("initialize: %+v", init)
@@ -96,8 +96,8 @@ func TestAgainstFakeHost(t *testing.T) {
 		}
 	}
 
-	h.SetConfig(map[string]any{"listen": "127.0.0.1:0", "token": "other"})
-	waitFor(t, "token changed", func() bool { return srv.settings().token == "other" })
+	h.SetConfig(map[string]any{"listen": "127.0.0.1:0", "token": testTok + "-other"})
+	waitFor(t, "token changed", func() bool { return srv.settings().token == testTok+"-other" })
 	if code, _ := c.post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil); code != 401 {
 		t.Fatalf("old token status %d", code)
 	}
@@ -153,12 +153,12 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 func TestAlertHistoryNeedsAlertsRead(t *testing.T) {
-	h := pluginsdktest.New(t, "mcp", []manifest.Permission{manifest.PermNetListen, manifest.PermMetricsRead}, map[string]any{"listen": "127.0.0.1:0", "token": "s3cret"})
+	h := pluginsdktest.New(t, "mcp", []manifest.Permission{manifest.PermNetListen, manifest.PermMetricsRead}, map[string]any{"listen": "127.0.0.1:0", "token": testTok})
 	p, srv := newPlugin()
 	t.Cleanup(srv.close)
 	h.Start(p)
 	waitFor(t, "status ok", func() bool { return h.Status().State == "ok" })
-	c := &client{t: t, url: "http://" + srv.addr() + "/mcp", token: "s3cret"}
+	c := &client{t: t, url: "http://" + srv.addr() + "/mcp", token: testTok}
 	r := c.rpc(1, "tools/call", `{"name":"alert_history","arguments":{}}`)
 	if r.Error != nil || !strings.Contains(string(r.Result), `"isError":true`) || !strings.Contains(string(r.Result), "not permitted") {
 		t.Fatalf("%+v", r)
