@@ -10,7 +10,7 @@ Needs host API 1.5 and Trinetra 0.8.0-beta.3. No settings.
 
 ## Where it shows
 
-- **Alerts list, Noise column**: "flapping" (badge) for alerts that flap, otherwise "N fires · 7d". Alerts with no history in the window show nothing.
+- **Alerts list, Noise column**: "flapping" (badge) for alerts that flap, otherwise "N fires · 7d". Alerts with no history in the window show "no history".
 - **Alert detail, Noise section**: fires in 7 days, median time to recover, share recovered within 2 minutes, and the suggestion.
 - **Monitor > Noise**: one table, most fires first (up to 200 rows), each alert linking to its detail. Columns: Fires, Flapping, Median recovery, Under 2 min, Suggestion.
 

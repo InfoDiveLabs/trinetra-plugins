@@ -162,7 +162,7 @@ The plugin embeds its own `plugin.json`, and the SDK takes the id, version and `
 | `HandleDeliver(kind, f)` | Deliver an alert to a channel kind declared in `contributes.channels`. Return an error to report a failed delivery. | `alerts.deliver` |
 | `JournalErrors(query)`, `JournalError(errID)` | Error groups from the host's error journal, and one group with its stack and recent occurrences (host_api 1.4). See [The error journal](permissions.md#the-error-journal). | `errors.read` |
 
-`Publish` takes plugin-local names matching `^[a-z0-9][a-z0-9_.-]{0,95}$`, at most 1000 per call, and the host keeps at most 200 distinct names per plugin. Names it refuses come back in the response's `Rejected` list; report them (status line, UI) rather than dropping data silently. A name stays counted once published, so prefer one series per thing you track.
+`Publish` takes plugin-local names matching `^[a-z0-9][a-z0-9_.-]{0,95}$` that do not start with `<id>.` (your own plugin id; the host refuses it and the `series-prefix` lint flags it), at most 1000 per call, and the host keeps at most 200 distinct names per plugin. Names it refuses come back in the response's `Rejected` list; report them (status line, UI) rather than dropping data silently. A name stays counted once published, so prefer one series per thing you track.
 
 `HandleDeliver` is called by the core with the channel's settings and the alert (`Key`, `Title`, `Body`, `Severity`, `Kind` of `fire`, `recover` or `test`, `Source`, `Node`, `Time`). It has 10 seconds and the body is at most 16 KiB. A returned error is shown on the channel and the core retries with backoff, like any other channel. A hung plugin is cut off at the deadline, and the other channels for the same alert are sent in parallel. In tests, `FakeHost.Deliver(kind, settings, alert)` makes the same call.
 
@@ -389,7 +389,7 @@ The lint rules:
 | `perm-reason` | A declared permission has no `permission_reasons` entry. |
 | `perm-api`, `method-api`, `channels-api` | A permission, host call or feature newer than your declared `host_api`. |
 | `probe-unknown`, `probe-dynamic` | A `Probe` name the host does not list, or one that is not a string literal. |
-| `series-prefix` | A published name starts with `plugin.<id>.`; the host adds that prefix. |
+| `series-prefix` | A published name starts with `<id>.` (your plugin id); the host adds the `plugin.<id>.` namespace and refuses such a name. |
 | `logfiles-direct`, `icmp-direct` | Source opens `/var/log/...` or raw ICMP directly, neither of which works in the sandbox. |
 | `logfiles-root`, `resources-ceiling` | A `log_files` pattern outside `/var/log`, or a `resources` request above the default ceilings. |
 | `readme-perms` | The README's generated permissions block is missing or stale. `trinetra-plugin fmt` rewrites it. |

@@ -8,7 +8,7 @@ A plugin never ships HTML or JavaScript. It declares slots in its manifest and a
 |---|---|---|
 | `settings.form` | The plugin's card on the Integrations page. | Host, from `config_schema`. |
 | `alert.rules` | An "Alert rules" section on the plugin's page or settings. | Host, from `config_schema` properties with `x-section: alert.rules`. Rules are plugin config, evaluated by the plugin. |
-| `nav.page` | A sidebar entry and a page of widgets. With host_api 1.5 the entry sits under the heading its `section` names (`monitor`, `settings` or `plugins`, the default), with its `icon`, sorted by `order`. At most 4 plugin entries go under each of Monitor and Settings; the rest stay under Plugins. | Plugin. |
+| `nav.page` | A sidebar entry and a page of widgets. With host_api 1.5 the entry sits under the heading its `section` names (`monitor`, `settings` or `plugins`, the default), with its `icon`, sorted by `order`. At most 8 plugin entries go under each heading; the rest form a Plugins group directly under Monitor. | Plugin. |
 | `dashboard.panel` | An optional panel users can add to the dashboard. | Plugin. |
 | `host.section` | A section on the host overview. | Plugin. |
 | `container.section` | A section in the container drawer. `context.container` names the container. | Plugin. |
