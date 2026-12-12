@@ -205,21 +205,21 @@ func TestActionForwardsTicket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.Message != "Stopped web. The container list updates within a minute." {
+	if !res.OK || res.Message != "" {
 		t.Errorf("stop result %+v", res)
 	}
 	res, err = h.Invoke(protocol.ActionRequest{Action: "start", Confirmed: true, Context: protocol.SlotContext{Container: "db"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.Message != "Started db." {
+	if !res.OK || res.Message != "" {
 		t.Errorf("start result %+v", res)
 	}
 	res, err = h.Invoke(protocol.ActionRequest{Action: "restart", Confirmed: true, Context: protocol.SlotContext{Container: "web"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.Message != "Restarted web. The container list updates within a minute." {
+	if !res.OK || res.Message != "" {
 		t.Errorf("restart result %+v", res)
 	}
 	acts := h.ContainerActions()

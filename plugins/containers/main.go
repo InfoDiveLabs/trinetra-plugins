@@ -162,10 +162,10 @@ func act(p *pluginsdk.Plugin, rec *recentLog, verb string, req protocol.ActionRe
 		return protocol.ActionResult{Message: err.Error()}
 	}
 	if resp.Job == "" {
-		return protocol.ActionResult{OK: true, Message: map[string]string{"start": "Started ", "stop": "Stopped ", "restart": "Restarted "}[verb] + name + "."}
+		return protocol.ActionResult{OK: true}
 	}
 	rec.add(entry{at: now(), container: name, verb: verb, user: req.User.Name, plugin: pluginID, job: resp.Job, result: protocol.JobRunning})
-	return protocol.ActionResult{OK: true, Message: map[string]string{"stop": "Stopped ", "restart": "Restarted "}[verb] + name + ". The container list updates within a minute."}
+	return protocol.ActionResult{OK: true}
 }
 
 func main() {
